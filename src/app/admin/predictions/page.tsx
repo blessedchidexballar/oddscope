@@ -25,12 +25,12 @@ type Prediction = {
 };
 
 const categories = [
-  "Single Tips",
-  "Accumulator",
-  "Over / Under",
-  "Daily 2 Odds",
-  "Daily 5 Odds",
-  "Correct Score",
+  { label: "Single Tips", value: "single" },
+  { label: "Accumulator", value: "accumulator" },
+  { label: "Over / Under", value: "over_under" },
+  { label: "Daily 2 Odds", value: "daily_2_odds" },
+  { label: "Daily 5 Odds", value: "daily_5_odds" },
+  { label: "Correct Score", value: "correct_score" },
 ];
 
 export default function PredictionsPage() {
@@ -43,7 +43,7 @@ export default function PredictionsPage() {
   const [message, setMessage] = useState("");
 
   const [fixtureId, setFixtureId] = useState("");
-  const [category, setCategory] = useState("Single Tips");
+  const [category, setCategory] = useState("single");
   const [market, setMarket] = useState("");
   const [selection, setSelection] = useState("");
   const [odds, setOdds] = useState("");
@@ -208,7 +208,9 @@ export default function PredictionsPage() {
             style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           >
             {categories.map((item) => (
-              <option key={item} value={item}>{item}</option>
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
             ))}
           </select>
 
@@ -328,5 +330,5 @@ export default function PredictionsPage() {
       </section>
     </main>
   );
-}
-  
+        }
+                
