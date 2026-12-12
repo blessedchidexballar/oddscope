@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
@@ -9,16 +9,16 @@ type Fixture = {
   home_team: string;
   away_team: string;
   competition: string;
+  kickoff_at: string;
 };
 
 type Prediction = {
   id: string;
-  fixture_id: string | null;
   category: string;
   market: string;
   selection: string;
-  decimal_odds: number | null;
-  confidence: number | null;
+  decimal_odds: number;
+  confidence: number;
   rationale: string | null;
   risk_note: string | null;
   published_at: string | null;
@@ -27,7 +27,7 @@ type Prediction = {
 
 const categories = [
   { label: "All Tips", value: "all" },
-  { label: "Single Tips", value: "single" },
+  { label: "Single", value: "single" },
   { label: "Accumulator", value: "accumulator" },
   { label: "Over / Under", value: "over_under" },
   { label: "Daily 2 Odds", value: "daily_2_odds" },
@@ -35,18 +35,12 @@ const categories = [
   { label: "Correct Score", value: "correct_score" },
 ];
 
-function getFixture(
-  fixture: Prediction["fixtures"]
-): Fixture | null {
-  if (!fixture) return null;
-  return Array.isArray(fixture)
-    ? fixture[0] ?? null
-    : fixture;
-}
+const categoryName = (value: string) =>
+  categories.find((item) => item.value === value)?.label ?? value;
 
 export default function PredictionsPage() {
   const [predictions, setPredictions] = useState<Prediction[]>([]);
-  const [category, setCategory] = useState("all");
+  const [activeCategory, setActiveCategory] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -59,7 +53,6 @@ export default function PredictionsPage() {
       .from("predictions")
       .select(`
         id,
-        fixture_id,
         category,
         market,
         selection,
@@ -71,14 +64,15 @@ export default function PredictionsPage() {
         fixtures (
           home_team,
           away_team,
-          competition
+          competition,
+          kickoff_at
         )
       `)
       .eq("status", "published")
       .order("published_at", { ascending: false });
 
-    if (category !== "all") {
-      query = query.eq("category", category);
+    if (activeCategory !== "all") {
+      query = query.eq("category", activeCategory);
     }
 
     const { data, error: queryError } = await query;
@@ -91,222 +85,432 @@ export default function PredictionsPage() {
     }
 
     setLoading(false);
-  }, [category]);
+  }, [activeCategory]);
 
   useEffect(() => {
     loadPredictions();
   }, [loadPredictions, refreshKey]);
 
-  function retryLoading() {
-    setRefreshKey((current) => current + 1);
-  }
-
   return (
-    <main className="container section">
-      <div className="eyebrow">ODDSCOPE INTELLIGENCE</div>
+    <main style={{
+      minHeight: "100vh",
+      background: "#080d17",
+      color: "#f4f5f7",
+      padding: "30px 16px 70px"
+    }}>
+      <div style={{ maxWidth: 1050, margin: "auto" }}>
 
-      <h1>Football Predictions</h1>
-
-      <p>
-        See beyond the odds. Explore our published football predictions
-        and match analysis.
-      </p>
-
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 10,
-          margin: "28px 0",
-        }}
-      >
-        {categories.map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            onClick={() => setCategory(item.value)}
-            className={
-              category === item.value
-                ? "gold-button"
-                : "market-card"
-            }
-            style={{
-              cursor: "pointer",
-              padding: "12px 16px",
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      <div
-        style={{
+        <header style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          gap: 12,
-          marginBottom: 20,
           flexWrap: "wrap",
-        }}
-      >
-        <h2>
-          {category === "all"
-            ? "All Published Tips"
-            : categories.find(
-                (item) => item.value === category
-              )?.label}
-        </h2>
+          gap: 15,
+          borderBottom: "1px solid #253044",
+          paddingBottom: 22
+        }}>
+          <div>
+            <div style={{
+              color: "#d9ae52",
+              fontWeight: 800,
+              letterSpacing: 3,
+              fontSize: 20
+            }}>
+              ODDSCOPE
+            </div>
+            <div style={{
+              color: "#8490a3",
+              fontSize: 10,
+              letterSpacing: 3,
+              marginTop: 4
+            }}>
+              SEE BEYOND THE ODDS
+            </div>
+          </div>
 
-        <span>{predictions.length} predictions</span>
-      </div>
+          <Link href="/dashboard" style={{
+            color: "#e5bd65",
+            textDecoration: "none",
+            border: "1px solid #5d4a27",
+            borderRadius: 8,
+            padding: "10px 15px",
+            fontSize: 13
+          }}>
+            My Dashboard
+          </Link>
+        </header>
 
-      {loading && (
-        <div className="market-card">
-          <p>Loading published predictions...</p>
-        </div>
-      )}
+        <section style={{ padding: "38px 0 25px" }}>
+          <div style={{
+            color: "#d9ae52",
+            fontSize: 11,
+            fontWeight: 800,
+            letterSpacing: 3
+          }}>
+            SPORTS INTELLIGENCE
+          </div>
 
-      {!loading && error && (
-        <div className="market-card">
-          <h2>Unable to load predictions</h2>
+          <h1 style={{
+            fontSize: "clamp(30px, 6vw, 46px)",
+            margin: "12px 0",
+            lineHeight: 1.1
+          }}>
+            Premium Predictions
+          </h1>
 
-          <p style={{ color: "#ff7777" }}>{error}</p>
+          <p style={{
+            color: "#9aa5b5",
+            fontSize: 14,
+            lineHeight: 1.7,
+            maxWidth: 600
+          }}>
+            Explore published match analysis, carefully selected markets
+            and prediction insights.
+          </p>
+        </section>
+
+        <section style={{
+          display: "flex",
+          gap: 10,
+          flexWrap: "wrap",
+          marginBottom: 28
+        }}>
+          {categories.map((category) => (
+            <button
+              key={category.value}
+              onClick={() => setActiveCategory(category.value)}
+              style={{
+                background: activeCategory === category.value
+                  ? "#d9ae52"
+                  : "#121b2a",
+                color: activeCategory === category.value
+                  ? "#111827"
+                  : "#c1c9d5",
+                border: "1px solid",
+                borderColor: activeCategory === category.value
+                  ? "#d9ae52"
+                  : "#2a374b",
+                padding: "10px 15px",
+                borderRadius: 7,
+                cursor: "pointer",
+                fontSize: 12,
+                fontWeight: 700
+              }}
+            >
+              {category.label}
+            </button>
+          ))}
+        </section>
+
+        <section style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 12,
+          marginBottom: 18
+        }}>
+          <div>
+            <h2 style={{ fontSize: 20, margin: 0 }}>
+              Published Tips
+            </h2>
+            <p style={{ color: "#8793a5", fontSize: 12 }}>
+              {predictions.length} prediction(s) available
+            </p>
+          </div>
 
           <button
-            className="gold-button"
-            onClick={retryLoading}
+            onClick={() => setRefreshKey((value) => value + 1)}
+            disabled={loading}
+            style={{
+              background: "#182438",
+              color: "#e5bd65",
+              border: "1px solid #34435b",
+              borderRadius: 7,
+              padding: "10px 16px",
+              cursor: "pointer"
+            }}
           >
-            Try Again
+            {loading ? "Refreshing..." : "↻ Refresh"}
           </button>
-        </div>
-      )}
+        </section>
 
-      {!loading && !error && predictions.length === 0 && (
-        <div className="market-card">
-          <h2>No published predictions yet</h2>
+        {loading && (
+          <div style={{
+            background: "#111b2a",
+            padding: 30,
+            borderRadius: 12,
+            color: "#d9ae52",
+            textAlign: "center"
+          }}>
+            Loading predictions...
+          </div>
+        )}
 
-          <p>
-            New predictions will appear here when they are published
-            by the ODDSCOPE team.
-          </p>
-        </div>
-      )}
+        {!loading && error && (
+          <div style={{
+            background: "#25151b",
+            border: "1px solid #63313d",
+            padding: 22,
+            borderRadius: 10
+          }}>
+            <p style={{ color: "#ff9b9b" }}>{error}</p>
+            <button
+              onClick={() => setRefreshKey((value) => value + 1)}
+              style={{
+                padding: "10px 15px",
+                background: "#d9ae52",
+                border: 0,
+                borderRadius: 6,
+                cursor: "pointer"
+              }}
+            >
+              Try Again
+            </button>
+          </div>
+        )}
 
-      {!loading && !error && predictions.length > 0 && (
-        <div
-          style={{
+        {!loading && !error && predictions.length === 0 && (
+          <div style={{
+            background: "#111b2a",
+            border: "1px solid #26364d",
+            borderRadius: 12,
+            padding: 35,
+            textAlign: "center"
+          }}>
+            <h3 style={{ color: "#e5bd65" }}>
+              No Published Predictions Yet
+            </h3>
+            <p style={{ color: "#9aa5b5", fontSize: 13 }}>
+              New tips will appear here when they are published.
+            </p>
+          </div>
+        )}
+
+        {!loading && !error && (
+          <div style={{
             display: "grid",
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(260px, 1fr))",
-            gap: 18,
-          }}
-        >
-          {predictions.map((prediction) => {
-            const fixture = getFixture(prediction.fixtures);
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
+            gap: 17
+          }}>
+            {predictions.map((prediction) => {
+              const fixture = Array.isArray(prediction.fixtures)
+                ? prediction.fixtures[0]
+                : prediction.fixtures;
 
-            return (
-              <article
-                className="market-card"
-                key={prediction.id}
-                style={{ padding: 22 }}
-              >
-                <div className="eyebrow">
-                  {categories.find(
-                    (item) => item.value === prediction.category
-                  )?.label ?? prediction.category}
-                </div>
-
-                <h2 style={{ marginTop: 12 }}>
-                  {fixture
-                    ? `${fixture.home_team} vs ${fixture.away_team}`
-                    : "Match prediction"}
-                </h2>
-
-                {fixture?.competition && (
-                  <p>{fixture.competition}</p>
-                )}
-
-                <hr />
-
-                <p>
-                  Market:
-                  <br />
-                  <strong>{prediction.market}</strong>
-                </p>
-
-                <p>
-                  Selection:
-                  <br />
-                  <strong>{prediction.selection}</strong>
-                </p>
-
-                <div
+              return (
+                <article
+                  key={prediction.id}
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: 12,
-                    marginTop: 18,
+                    background: "linear-gradient(145deg, #142033, #0e1725)",
+                    border: "1px solid #2a3b53",
+                    borderRadius: 13,
+                    padding: 20,
+                    boxShadow: "0 8px 25px rgba(0,0,0,0.2)"
                   }}
                 >
-                  <div>
-                    <p>Decimal Odds</p>
-                    <h2>
-                      {prediction.decimal_odds != null
-                        ? Number(prediction.decimal_odds).toFixed(2)
-                        : "N/A"}
-                    </h2>
+                  <div style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 10,
+                    marginBottom: 20
+                  }}>
+                    <span style={{
+                      color: "#e5bd65",
+                      background: "#332b1b",
+                      padding: "7px 10px",
+                      borderRadius: 5,
+                      fontSize: 10,
+                      fontWeight: 800
+                    }}>
+                      {categoryName(prediction.category).toUpperCase()}
+                    </span>
+
+                    <span style={{
+                      color: "#78d6a2",
+                      fontSize: 10,
+                      fontWeight: 800
+                    }}>
+                      PUBLISHED
+                    </span>
                   </div>
 
-                  <div>
-                    <p>Confidence</p>
-                    <h2>
-                      {prediction.confidence != null
-                        ? `${prediction.confidence}%`
-                        : "N/A"}
-                    </h2>
+                  <div style={{ textAlign: "center", marginBottom: 20 }}>
+                    <p style={{
+                      color: "#8795a9",
+                      fontSize: 11,
+                      marginBottom: 10
+                    }}>
+                      {fixture?.competition ?? "Football"}
+                    </p>
+
+                    <h3 style={{
+                      fontSize: 19,
+                      lineHeight: 1.4,
+                      margin: 0
+                    }}>
+                      {fixture
+                        ? `${fixture.home_team} vs ${fixture.away_team}`
+                        : "Match information unavailable"}
+                    </h3>
+
+                    {fixture?.kickoff_at && (
+                      <p style={{
+                        color: "#8490a3",
+                        fontSize: 11,
+                        marginTop: 9
+                      }}>
+                        {new Date(fixture.kickoff_at).toLocaleString()}
+                      </p>
+                    )}
                   </div>
-                </div>
 
-                {prediction.rationale && (
-                  <div style={{ marginTop: 16 }}>
-                    <strong>Match Analysis</strong>
-                    <p>{prediction.rationale}</p>
+                  <div style={{
+                    background: "#091321",
+                    border: "1px solid #26364d",
+                    borderRadius: 9,
+                    padding: 15
+                  }}>
+                    <p style={{
+                      color: "#8290a4",
+                      fontSize: 10,
+                      margin: "0 0 6px"
+                    }}>
+                      MARKET
+                    </p>
+                    <p style={{
+                      fontWeight: 700,
+                      margin: "0 0 15px"
+                    }}>
+                      {prediction.market}
+                    </p>
+
+                    <p style={{
+                      color: "#8290a4",
+                      fontSize: 10,
+                      margin: "0 0 6px"
+                    }}>
+                      PREDICTED SELECTION
+                    </p>
+                    <p style={{
+                      color: "#e5bd65",
+                      fontWeight: 800,
+                      fontSize: 17,
+                      margin: 0
+                    }}>
+                      {prediction.selection}
+                    </p>
                   </div>
-                )}
 
-                {prediction.risk_note && (
-                  <div style={{ marginTop: 12 }}>
-                    <strong>Risk Note</strong>
-                    <p>{prediction.risk_note}</p>
+                  <div style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 10,
+                    marginTop: 15
+                  }}>
+                    <div style={{
+                      background: "#182438",
+                      borderRadius: 8,
+                      padding: 13
+                    }}>
+                      <p style={{
+                        color: "#8795a9",
+                        fontSize: 10,
+                        margin: 0
+                      }}>
+                        DECIMAL ODDS
+                      </p>
+                      <strong style={{
+                        color: "#e5bd65",
+                        fontSize: 23
+                      }}>
+                        {Number(prediction.decimal_odds).toFixed(2)}
+                      </strong>
+                    </div>
+
+                    <div style={{
+                      background: "#182438",
+                      borderRadius: 8,
+                      padding: 13
+                    }}>
+                      <p style={{
+                        color: "#8795a9",
+                        fontSize: 10,
+                        margin: 0
+                      }}>
+                        CONFIDENCE
+                      </p>
+                      <strong style={{
+                        color: "#78d6a2",
+                        fontSize: 23
+                      }}>
+                        {prediction.confidence}%
+                      </strong>
+                    </div>
                   </div>
-                )}
 
-                <div
-                  className="eyebrow"
-                  style={{ marginTop: 20 }}
-                >
-                  <span>●</span> PUBLISHED
-                </div>
+                  {prediction.rationale && (
+                    <div style={{ marginTop: 17 }}>
+                      <p style={{
+                        color: "#e5bd65",
+                        fontSize: 11,
+                        fontWeight: 800
+                      }}>
+                        ANALYSIS
+                      </p>
+                      <p style={{
+                        color: "#b4becc",
+                        fontSize: 13,
+                        lineHeight: 1.7
+                      }}>
+                        {prediction.rationale}
+                      </p>
+                    </div>
+                  )}
 
-                {prediction.published_at && (
-                  <p style={{ fontSize: 12, marginTop: 8 }}>
-                    Published:{" "}
-                    {new Date(
-                      prediction.published_at
-                    ).toLocaleString()}
-                  </p>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      )}
+                  {prediction.risk_note && (
+                    <div style={{
+                      borderLeft: "3px solid #d9ae52",
+                      paddingLeft: 10,
+                      marginTop: 15
+                    }}>
+                      <p style={{
+                        color: "#d9ae52",
+                        fontSize: 10,
+                        fontWeight: 800
+                      }}>
+                        RISK NOTE
+                      </p>
+                      <p style={{
+                        color: "#9aa5b5",
+                        fontSize: 12,
+                        lineHeight: 1.6
+                      }}>
+                        {prediction.risk_note}
+                      </p>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
 
-      <div style={{ marginTop: 35 }}>
-        <Link href="/dashboard">
-          ← Back to Member Dashboard
-        </Link>
+        <footer style={{
+          borderTop: "1px solid #253044",
+          marginTop: 45,
+          paddingTop: 20,
+          textAlign: "center",
+          color: "#718096",
+          fontSize: 11,
+          lineHeight: 1.8
+        }}>
+          ODDSCOPE · SPORTS INTELLIGENCE
+          <br />
+          Predictions involve risk. No outcome is guaranteed.
+        </footer>
+
       </div>
     </main>
   );
