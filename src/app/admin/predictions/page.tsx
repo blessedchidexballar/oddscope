@@ -15,13 +15,15 @@ type Fixture = {
 
 type Prediction = {
   id: string;
-  fixture_id: string;
+  fixture_id: string | null;
   category: string;
   market: string;
   selection: string;
-  decimal_odds: number;
+  decimal_odds: number | null;
   confidence: number | null;
   status: string;
+  rationale?: string | null;
+  risk_note?: string | null;
 };
 
 const categories = [
@@ -41,6 +43,7 @@ export default function PredictionsPage() {
   const [predictions, setPredictions] = useState<Prediction[]>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [fixtureId, setFixtureId] = useState("");
   const [category, setCategory] = useState("single");
@@ -61,7 +64,7 @@ export default function PredictionsPage() {
 
     if (fixtureError) {
       setMessage("Fixture loading failed: " + fixtureError.message);
-      return;
+      return false;
     }
 
     setFixtures(fixtureData ?? []);
@@ -74,10 +77,11 @@ export default function PredictionsPage() {
 
     if (predictionError) {
       setMessage("Prediction loading failed: " + predictionError.message);
-      return;
+      return false;
     }
 
     setPredictions(predictionData ?? []);
+    return true;
   }
 
   useEffect(() => {
@@ -108,13 +112,53 @@ export default function PredictionsPage() {
     checkAdmin();
   }, [router]);
 
+  function resetForm() {
+    setEditingId(null);
+    setFixtureId("");
+    setCategory("single");
+    setMarket("");
+    setSelection("");
+    setOdds("");
+    setConfidence("70");
+    setRationale("");
+    setRiskNote("");
+    setStatus("draft");
+  }
+
+  function editPrediction(prediction: Prediction) {
+    setEditingId(prediction.id);
+    setFixtureId(prediction.fixture_id ?? "");
+    setCategory(prediction.category);
+    setMarket(prediction.market);
+    setSelection(prediction.selection);
+    setOdds(
+      prediction.decimal_odds !== null
+        ? String(prediction.decimal_odds)
+        : ""
+    );
+    setConfidence(
+      prediction.confidence !== null
+        ? String(prediction.confidence)
+        : "70"
+    );
+    setRationale(prediction.rationale ?? "");
+    setRiskNote(prediction.risk_note ?? "");
+    setStatus(prediction.status);
+
+    setMessage("Editing prediction. Make your changes below.");
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function createPrediction(
     e: React.FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
 
     setLoading(true);
-    setMessage("Saving prediction...");
+    setMessage(
+      editingId ? "Updating prediction..." : "Saving prediction..."
+    );
 
     try {
       const { data: authData, error: authError } =
@@ -128,57 +172,176 @@ export default function PredictionsPage() {
         return;
       }
 
-      const { data, error } = await supabase
-        .from("predictions")
-        .insert({
-          fixture_id: fixtureId,
-          category,
-          market,
-          selection,
-          decimal_odds: Number(odds),
-          confidence: Number(confidence),
-          rationale,
-          risk_note: riskNote,
-          status,
-          created_by: authData.user.id,
-          published_at:
-            status === "published"
-              ? new Date().toISOString()
-              : null,
-          reviewed_by:
-            status === "published"
-              ? authData.user.id
-              : null,
-        })
-        .select();
+      const predictionData = {
+        fixture_id: fixtureId,
+        category,
+        market,
+        selection,
+        decimal_odds: Number(odds),
+        confidence: Number(confidence),
+        rationale,
+        risk_note: riskNote,
+        status,
+        published_at:
+          status === "published"
+            ? new Date().toISOString()
+            : null,
+        reviewed_by:
+          status === "published"
+            ? authData.user.id
+            : null,
+      };
+
+      let error;
+
+      if (editingId) {
+        const result = await supabase
+          .from("predictions")
+          .update(predictionData)
+          .eq("id", editingId)
+          .select();
+
+        error = result.error;
+
+        if (!error && (!result.data || result.data.length === 0)) {
+          setMessage("Update failed: no record was returned.");
+          return;
+        }
+      } else {
+        const result = await supabase
+          .from("predictions")
+          .insert({
+            ...predictionData,
+            created_by: authData.user.id,
+          })
+          .select();
+
+        error = result.error;
+
+        if (!error && (!result.data || result.data.length === 0)) {
+          setMessage("Save failed: no record was returned.");
+          return;
+        }
+      }
 
       if (error) {
-        console.error("Prediction save error:", error);
         setMessage("SAVE FAILED: " + error.message);
         return;
       }
 
-      if (!data || data.length === 0) {
+      const wasEditing = Boolean(editingId);
+
+      resetForm();
+
+      const refreshed = await loadData();
+
+      if (refreshed) {
         setMessage(
-          "No prediction was returned by the database."
+          wasEditing
+            ? "SUCCESS! Prediction updated."
+            : status === "published"
+              ? "SUCCESS! Prediction published."
+              : "SUCCESS! Prediction saved."
         );
+      }
+    } catch (error) {
+      setMessage(
+        "Unexpected error: " +
+          (error instanceof Error
+            ? error.message
+            : String(error))
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function publishPrediction(id: string) {
+    if (!window.confirm("Publish this prediction now?")) {
+      return;
+    }
+
+    setLoading(true);
+    setMessage("Publishing prediction...");
+
+    try {
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !authData.user) {
+        setMessage("Please sign in again.");
         return;
       }
 
-      setMessage(
-        "SUCCESS! Prediction saved. ID: " + data[0].id
-      );
+      const { data, error } = await supabase
+        .from("predictions")
+        .update({
+          status: "published",
+          published_at: new Date().toISOString(),
+          reviewed_by: authData.user.id,
+        })
+        .eq("id", id)
+        .select();
 
-      setMarket("");
-      setSelection("");
-      setOdds("");
-      setConfidence("70");
-      setRationale("");
-      setRiskNote("");
-      setStatus("draft");
+      if (error) {
+        setMessage("PUBLISH FAILED: " + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        setMessage("Publish failed: prediction was not updated.");
+        return;
+      }
 
       await loadData();
+      setMessage("SUCCESS! Prediction published.");
+    } catch (error) {
+      setMessage(
+        "Unexpected error: " +
+          (error instanceof Error
+            ? error.message
+            : String(error))
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
 
+  async function deletePrediction(id: string) {
+    if (
+      !window.confirm(
+        "Are you sure you want to permanently delete this prediction?"
+      )
+    ) {
+      return;
+    }
+
+    setLoading(true);
+    setMessage("Deleting prediction...");
+
+    try {
+      const { data, error } = await supabase
+        .from("predictions")
+        .delete()
+        .eq("id", id)
+        .select();
+
+      if (error) {
+        setMessage("DELETE FAILED: " + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        setMessage("Delete failed: no prediction was deleted.");
+        return;
+      }
+
+      if (editingId === id) {
+        resetForm();
+      }
+
+      await loadData();
+      setMessage("SUCCESS! Prediction deleted.");
     } catch (error) {
       setMessage(
         "Unexpected error: " +
@@ -203,7 +366,7 @@ export default function PredictionsPage() {
     <main className="container section">
       <div className="eyebrow">ODDSCOPE CONTROL CENTER</div>
       <h1>Predictions Manager</h1>
-      <p>Create, review and publish football predictions.</p>
+      <p>Create, edit, publish and manage football predictions.</p>
 
       <a href="/admin" className="gold-button">
         Back to Admin Dashboard
@@ -211,12 +374,12 @@ export default function PredictionsPage() {
 
       <section className="section">
         <div className="eyebrow">PREDICTION CREATOR</div>
-        <h2>Create New Prediction</h2>
 
-        <form
-          onSubmit={createPrediction}
-          className="market-card"
-        >
+        <h2>
+          {editingId ? "Edit Prediction" : "Create New Prediction"}
+        </h2>
+
+        <form onSubmit={createPrediction} className="market-card">
           <label>Select Match</label>
           <select
             value={fixtureId}
@@ -357,17 +520,27 @@ export default function PredictionsPage() {
             className="gold-button"
             disabled={loading || fixtures.length === 0}
           >
-            {loading ? "Saving..." : "Save Prediction"}
+            {loading
+              ? "Saving..."
+              : editingId
+                ? "Update Prediction"
+                : "Save Prediction"}
           </button>
+
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              disabled={loading}
+              style={{ marginLeft: 10 }}
+            >
+              Cancel Edit
+            </button>
+          )}
         </form>
 
         {message && (
-          <p
-            style={{
-              marginTop: 15,
-              overflowWrap: "anywhere",
-            }}
-          >
+          <p style={{ marginTop: 15, overflowWrap: "anywhere" }}>
             {message}
           </p>
         )}
@@ -404,12 +577,52 @@ export default function PredictionsPage() {
 
                 <p>Market: {prediction.market}</p>
                 <p>Selection: {prediction.selection}</p>
-                <p>Odds: {prediction.decimal_odds}</p>
+                <p>Odds: {prediction.decimal_odds ?? "Not set"}</p>
                 <p>
-                  Confidence:{" "}
-                  {prediction.confidence ?? "Not set"}%
+                  Confidence: {prediction.confidence ?? "Not set"}%
                 </p>
                 <p>Status: {prediction.status}</p>
+
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    marginTop: 16,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="gold-button"
+                    disabled={loading}
+                    onClick={() => editPrediction(prediction)}
+                  >
+                    Edit
+                  </button>
+
+                  {prediction.status !== "published" && (
+                    <button
+                      type="button"
+                      className="gold-button"
+                      disabled={loading}
+                      onClick={() =>
+                        publishPrediction(prediction.id)
+                      }
+                    >
+                      Publish
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() =>
+                      deletePrediction(prediction.id)
+                    }
+                  >
+                    Delete
+                  </button>
+                </div>
               </article>
             );
           })}
@@ -418,4 +631,3 @@ export default function PredictionsPage() {
     </main>
   );
 }
-  
