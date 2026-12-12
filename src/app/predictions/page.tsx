@@ -1,14 +1,14 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
 type Fixture = {
   home_team: string;
   away_team: string;
-  league: string;
+  competition: string;
 };
 
 type Prediction = {
@@ -39,7 +39,9 @@ function getFixture(
   fixture: Prediction["fixtures"]
 ): Fixture | null {
   if (!fixture) return null;
-  return Array.isArray(fixture) ? fixture[0] ?? null : fixture;
+  return Array.isArray(fixture)
+    ? fixture[0] ?? null
+    : fixture;
 }
 
 export default function PredictionsPage() {
@@ -47,52 +49,57 @@ export default function PredictionsPage() {
   const [category, setCategory] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  useEffect(() => {
-    async function loadPredictions() {
-      setLoading(true);
-      setError("");
+  const loadPredictions = useCallback(async () => {
+    setLoading(true);
+    setError("");
 
-      let query = supabase
-        .from("predictions")
-        .select(`
-          id,
-          fixture_id,
-          category,
-          market,
-          selection,
-          decimal_odds,
-          confidence,
-          rationale,
-          risk_note,
-          published_at,
-          fixtures (
-            home_team,
-            away_team,
-            league
-          )
-        `)
-        .eq("status", "published")
-        .order("published_at", { ascending: false });
+    let query = supabase
+      .from("predictions")
+      .select(`
+        id,
+        fixture_id,
+        category,
+        market,
+        selection,
+        decimal_odds,
+        confidence,
+        rationale,
+        risk_note,
+        published_at,
+        fixtures (
+          home_team,
+          away_team,
+          competition
+        )
+      `)
+      .eq("status", "published")
+      .order("published_at", { ascending: false });
 
-      if (category !== "all") {
-        query = query.eq("category", category);
-      }
-
-      const { data, error: queryError } = await query;
-
-      if (queryError) {
-        setError(queryError.message);
-        setPredictions([]);
-      } else {
-        setPredictions((data ?? []) as unknown as Prediction[]);
-      }
-
-      setLoading(false);
+    if (category !== "all") {
+      query = query.eq("category", category);
     }
 
-    loadPredictions();
+    const { data, error: queryError } = await query;
+
+    if (queryError) {
+      setError(queryError.message);
+      setPredictions([]);
+    } else {
+      setPredictions((data ?? []) as unknown as Prediction[]);
+    }
+
+    setLoading(false);
   }, [category]);
+
+  useEffect(() => {
+    loadPredictions();
+  }, [loadPredictions, refreshKey]);
+
+  function retryLoading() {
+    setRefreshKey((current) => current + 1);
+  }
 
   return (
     <main className="container section">
@@ -146,7 +153,9 @@ export default function PredictionsPage() {
         <h2>
           {category === "all"
             ? "All Published Tips"
-            : categories.find((item) => item.value === category)?.label}
+            : categories.find(
+                (item) => item.value === category
+              )?.label}
         </h2>
 
         <span>{predictions.length} predictions</span>
@@ -161,10 +170,12 @@ export default function PredictionsPage() {
       {!loading && error && (
         <div className="market-card">
           <h2>Unable to load predictions</h2>
+
           <p style={{ color: "#ff7777" }}>{error}</p>
+
           <button
             className="gold-button"
-            onClick={() => setCategory((current) => current)}
+            onClick={retryLoading}
           >
             Try Again
           </button>
@@ -174,6 +185,7 @@ export default function PredictionsPage() {
       {!loading && !error && predictions.length === 0 && (
         <div className="market-card">
           <h2>No published predictions yet</h2>
+
           <p>
             New predictions will appear here when they are published
             by the ODDSCOPE team.
@@ -185,7 +197,8 @@ export default function PredictionsPage() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+            gridTemplateColumns:
+              "repeat(auto-fit, minmax(260px, 1fr))",
             gap: 18,
           }}
         >
@@ -210,20 +223,20 @@ export default function PredictionsPage() {
                     : "Match prediction"}
                 </h2>
 
-                {fixture?.league && (
-                  <p>{fixture.league}</p>
+                {fixture?.competition && (
+                  <p>{fixture.competition}</p>
                 )}
 
                 <hr />
 
                 <p>
-                  <span>Market</span>
+                  Market:
                   <br />
                   <strong>{prediction.market}</strong>
                 </p>
 
                 <p>
-                  <span>Selection</span>
+                  Selection:
                   <br />
                   <strong>{prediction.selection}</strong>
                 </p>
@@ -298,4 +311,3 @@ export default function PredictionsPage() {
     </main>
   );
 }
-                        
