@@ -82,9 +82,10 @@ export default function PredictionsPage() {
 
   useEffect(() => {
     async function checkAdmin() {
-      const { data: authData } = await supabase.auth.getUser();
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser();
 
-      if (!authData.user) {
+      if (authError || !authData.user) {
         router.replace("/login");
         return;
       }
@@ -107,60 +108,87 @@ export default function PredictionsPage() {
     checkAdmin();
   }, [router]);
 
-  async function createPrediction(e: React.FormEvent<HTMLFormElement>) {
+  async function createPrediction(
+    e: React.FormEvent<HTMLFormElement>
+  ) {
     e.preventDefault();
+
     setLoading(true);
-    setMessage("");
+    setMessage("Saving prediction...");
 
-    const { data: authData } = await supabase.auth.getUser();
+    try {
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser();
 
-    if (!authData.user) {
-      setMessage("Please sign in again.");
+      if (authError || !authData.user) {
+        setMessage(
+          "Login error: " +
+            (authError?.message ?? "Please sign in again.")
+        );
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("predictions")
+        .insert({
+          fixture_id: fixtureId,
+          category,
+          market,
+          selection,
+          decimal_odds: Number(odds),
+          confidence: Number(confidence),
+          rationale,
+          risk_note: riskNote,
+          status,
+          created_by: authData.user.id,
+          published_at:
+            status === "published"
+              ? new Date().toISOString()
+              : null,
+          reviewed_by:
+            status === "published"
+              ? authData.user.id
+              : null,
+        })
+        .select();
+
+      if (error) {
+        console.error("Prediction save error:", error);
+        setMessage("SAVE FAILED: " + error.message);
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        setMessage(
+          "No prediction was returned by the database."
+        );
+        return;
+      }
+
+      setMessage(
+        "SUCCESS! Prediction saved. ID: " + data[0].id
+      );
+
+      setMarket("");
+      setSelection("");
+      setOdds("");
+      setConfidence("70");
+      setRationale("");
+      setRiskNote("");
+      setStatus("draft");
+
+      await loadData();
+
+    } catch (error) {
+      setMessage(
+        "Unexpected error: " +
+          (error instanceof Error
+            ? error.message
+            : String(error))
+      );
+    } finally {
       setLoading(false);
-      return;
     }
-
-    const { error } = await supabase.from("predictions").insert({
-      fixture_id: fixtureId,
-      category,
-      market,
-      selection,
-      decimal_odds: Number(odds),
-      confidence: Number(confidence),
-      rationale,
-      risk_note: riskNote,
-      status,
-      created_by: authData.user.id,
-      published_at: status === "published"
-        ? new Date().toISOString()
-        : null,
-      reviewed_by: status === "published"
-        ? authData.user.id
-        : null,
-    });
-
-    setLoading(false);
-
-    if (error) {
-      setMessage("Could not save prediction: " + error.message);
-      return;
-    }
-
-    setMessage(
-      status === "published"
-        ? "Prediction published successfully."
-        : "Prediction saved successfully."
-    );
-
-    setMarket("");
-    setSelection("");
-    setOdds("");
-    setConfidence("70");
-    setRationale("");
-    setRiskNote("");
-    setStatus("draft");
-
-    await loadData();
   }
 
   if (checking) {
@@ -185,18 +213,26 @@ export default function PredictionsPage() {
         <div className="eyebrow">PREDICTION CREATOR</div>
         <h2>Create New Prediction</h2>
 
-        <form onSubmit={createPrediction} className="market-card">
+        <form
+          onSubmit={createPrediction}
+          className="market-card"
+        >
           <label>Select Match</label>
           <select
             value={fixtureId}
             onChange={(e) => setFixtureId(e.target.value)}
             required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 18px",
+            }}
           >
             <option value="">Choose a fixture</option>
             {fixtures.map((fixture) => (
               <option key={fixture.id} value={fixture.id}>
-                {fixture.home_team} vs {fixture.away_team} — {fixture.competition}
+                {fixture.home_team} vs {fixture.away_team} —{" "}
+                {fixture.competition}
               </option>
             ))}
           </select>
@@ -205,7 +241,11 @@ export default function PredictionsPage() {
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 18px",
+            }}
           >
             {categories.map((item) => (
               <option key={item.value} value={item.value}>
@@ -220,7 +260,11 @@ export default function PredictionsPage() {
             onChange={(e) => setMarket(e.target.value)}
             placeholder="e.g. Match Result, Over 2.5 Goals"
             required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 18px",
+            }}
           />
 
           <label>Selection</label>
@@ -229,7 +273,11 @@ export default function PredictionsPage() {
             onChange={(e) => setSelection(e.target.value)}
             placeholder="e.g. Arsenal to Win"
             required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 18px",
+            }}
           />
 
           <label>Decimal Odds</label>
@@ -241,7 +289,11 @@ export default function PredictionsPage() {
             onChange={(e) => setOdds(e.target.value)}
             placeholder="e.g. 1.85"
             required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 18px",
+            }}
           />
 
           <label>Confidence (%)</label>
@@ -252,7 +304,11 @@ export default function PredictionsPage() {
             value={confidence}
             onChange={(e) => setConfidence(e.target.value)}
             required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 18px",
+            }}
           />
 
           <label>Analysis / Rationale</label>
@@ -261,7 +317,11 @@ export default function PredictionsPage() {
             onChange={(e) => setRationale(e.target.value)}
             placeholder="Explain the reasons behind this prediction."
             rows={4}
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 18px",
+            }}
           />
 
           <label>Risk Note</label>
@@ -270,14 +330,22 @@ export default function PredictionsPage() {
             onChange={(e) => setRiskNote(e.target.value)}
             placeholder="Explain possible risks."
             rows={3}
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 18px",
+            }}
           />
 
           <label>Publishing Status</label>
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            style={{ width: "100%", padding: 12, margin: "8px 0 20px" }}
+            style={{
+              width: "100%",
+              padding: 12,
+              margin: "8px 0 20px",
+            }}
           >
             <option value="draft">Save as Draft</option>
             <option value="pending_review">Pending Review</option>
@@ -293,7 +361,16 @@ export default function PredictionsPage() {
           </button>
         </form>
 
-        {message && <p style={{ marginTop: 15 }}>{message}</p>}
+        {message && (
+          <p
+            style={{
+              marginTop: 15,
+              overflowWrap: "anywhere",
+            }}
+          >
+            {message}
+          </p>
+        )}
       </section>
 
       <section className="section">
@@ -311,17 +388,27 @@ export default function PredictionsPage() {
             );
 
             return (
-              <article className="market-card" key={prediction.id}>
-                <div className="eyebrow">{prediction.category}</div>
+              <article
+                className="market-card"
+                key={prediction.id}
+              >
+                <div className="eyebrow">
+                  {prediction.category}
+                </div>
+
                 <h3>
                   {fixture
                     ? `${fixture.home_team} vs ${fixture.away_team}`
                     : "Fixture unavailable"}
                 </h3>
+
                 <p>Market: {prediction.market}</p>
                 <p>Selection: {prediction.selection}</p>
                 <p>Odds: {prediction.decimal_odds}</p>
-                <p>Confidence: {prediction.confidence ?? "Not set"}%</p>
+                <p>
+                  Confidence:{" "}
+                  {prediction.confidence ?? "Not set"}%
+                </p>
                 <p>Status: {prediction.status}</p>
               </article>
             );
