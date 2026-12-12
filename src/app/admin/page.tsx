@@ -46,21 +46,36 @@ export default function AdminPage() {
 
   useEffect(() => {
     async function checkAdmin() {
-      const { data: authData } = await supabase.auth.getUser();
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser();
 
-      if (!authData.user) {
-        router.replace("/login");
+      if (authError || !authData.user) {
+        setMessage(
+          "Login check failed: " +
+          (authError?.message ?? "No signed-in user")
+        );
+        setChecking(false);
         return;
       }
 
-      const { data: profile, error } = await supabase
+      const { data: profile, error: profileError } = await supabase
         .from("profiles")
         .select("role")
         .eq("id", authData.user.id)
         .single();
 
-      if (error || profile?.role !== "admin") {
-        router.replace("/dashboard");
+      if (profileError) {
+        setMessage("Profile check failed: " + profileError.message);
+        setChecking(false);
+        return;
+      }
+
+      if (profile?.role !== "admin") {
+        setMessage(
+          "Admin access denied. Detected role: " +
+          (profile?.role ?? "none")
+        );
+        setChecking(false);
         return;
       }
 
@@ -160,6 +175,12 @@ export default function AdminPage() {
       <h1>Admin Dashboard</h1>
       <p>Administrator: {email}</p>
 
+      {message && (
+        <p style={{ marginTop: 15, color: "#ff7777" }}>
+          {message}
+        </p>
+      )}
+
       <div className="market-grid">
         <article className="market-card">
           <h3>Fixtures</h3>
@@ -228,8 +249,6 @@ export default function AdminPage() {
           </button>
         </form>
 
-        {message && <p style={{ marginTop: 15 }}>{message}</p>}
-
         <h2 style={{ marginTop: 35 }}>Existing Fixtures</h2>
 
         {fixtures.length === 0 && <p>No fixtures have been added yet.</p>}
@@ -243,9 +262,7 @@ export default function AdminPage() {
                 {fixture.home_team} vs {fixture.away_team}
               </h3>
 
-              <p>
-                {new Date(fixture.kickoff_at).toLocaleString()}
-              </p>
+              <p>{new Date(fixture.kickoff_at).toLocaleString()}</p>
 
               <p>Status: {fixture.status}</p>
 
@@ -318,3 +335,4 @@ export default function AdminPage() {
     </main>
   );
 }
+  
