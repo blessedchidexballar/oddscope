@@ -718,6 +718,5 @@ export default function PredictionsPage() {
                         {prediction.rationale}
                       </p>
                     </div>
-                  )}
-
-        {
+                  )
+                  }
