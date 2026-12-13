@@ -6,9 +6,10 @@ export async function POST(request: Request) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const supabaseSecret = process.env.SUPABASE_SECRET_KEY;
     const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
 
-    if (!supabaseUrl || !supabaseKey || !paystackSecret) {
+    if (!supabaseUrl || !supabaseKey || !supabaseSecret || !paystackSecret) {
       return NextResponse.json(
         { error: "Payment configuration is incomplete." },
         { status: 500 }
@@ -25,12 +26,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabase = createClient(supabaseUrl, supabaseKey);
+    const userClient = createClient(supabaseUrl, supabaseKey);
 
     const { data: authData, error: authError } =
-      await supabase.auth.getUser(accessToken);
+      await userClient.auth.getUser(accessToken);
 
-    if (authError || !authData.user) {
+    if (authError || !authData.user || !authData.user.email) {
       return NextResponse.json(
         { error: "Your session is invalid. Please sign in again." },
         { status: 401 }
@@ -47,14 +48,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: plan, error: planError } = await supabase
+    const { data: plan, error: planError } = await userClient
       .from("subscription_plans")
       .select("id, plan_name, duration_days, price_kobo")
       .eq("id", planId)
       .eq("is_active", true)
       .single();
 
-    if (planError || !plan || plan.price_kobo <= 0) {
+    if (
+      planError ||
+      !plan ||
+      !Number.isInteger(plan.price_kobo) ||
+      plan.price_kobo <= 0
+    ) {
       return NextResponse.json(
         { error: "The selected plan is unavailable." },
         { status: 400 }
@@ -88,10 +94,42 @@ export async function POST(request: Request) {
 
     const paymentData = await paystackResponse.json();
 
-    if (!paystackResponse.ok || !paymentData.status) {
+    if (
+      !paystackResponse.ok ||
+      !paymentData.status ||
+      !paymentData.data?.reference ||
+      !paymentData.data?.authorization_url
+    ) {
       return NextResponse.json(
         { error: paymentData.message || "Could not start payment." },
         { status: 502 }
+      );
+    }
+
+    const adminClient = createClient(supabaseUrl, supabaseSecret, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+
+    const { error: saveError } = await adminClient
+      .from("payments")
+      .insert({
+        user_id: authData.user.id,
+        plan_id: plan.id,
+        paystack_reference: paymentData.data.reference,
+        amount_kobo: plan.price_kobo,
+        currency: "NGN",
+        status: "pending",
+      });
+
+    if (saveError) {
+      console.error("Payment record could not be saved:", saveError);
+
+      return NextResponse.json(
+        { error: "Payment started, but its record could not be saved. Please contact support before retrying." },
+        { status: 500 }
       );
     }
 
@@ -99,7 +137,9 @@ export async function POST(request: Request) {
       authorization_url: paymentData.data.authorization_url,
       reference: paymentData.data.reference,
     });
-  } catch {
+  } catch (error) {
+    console.error("Payment initialization error:", error);
+
     return NextResponse.json(
       { error: "An unexpected payment error occurred." },
       { status: 500 }
