@@ -28,19 +28,37 @@ type Prediction = {
 
 const categories = [
   { label: "All Tips", value: "all" },
-  { label: "Single", value: "single" },
-  { label: "Accumulator", value: "accumulator" },
+  { label: "Single Tips", value: "single" },
+  { label: "Double Tips", value: "double_tips" },
+  { label: "Accumulator Tips", value: "accumulator" },
+  { label: "Prime Safe Tips", value: "safe_tips" },
   { label: "Over / Under", value: "over_under" },
   { label: "Daily 2 Odds", value: "daily_2_odds" },
-  { label: "Daily 5 Odds", value: "daily_5_odds" },
+  { label: "Daily 5+ Odds", value: "daily_5_odds" },
+  { label: "Daily 10+ Odds", value: "daily_10_odds" },
+  { label: "HT / FT", value: "ht_ft" },
+  { label: "Half-Time", value: "half_time" },
+  { label: "Full-Time", value: "full_time" },
+  { label: "Double Chance", value: "double_chance" },
+  { label: "Draw No Bet", value: "draw_no_bet" },
   { label: "Correct Score", value: "correct_score" },
+  { label: "High Odds Tips", value: "high_odds" },
+  { label: "Basketball", value: "basketball" },
+  { label: "Tennis", value: "tennis" },
 ];
 
-const premiumCategories = [
-  "daily_2_odds",
-  "daily_5_odds",
-  "correct_score",
+const freeCategories = [
+  "single",
+  "accumulator",
+  "over_under",
 ];
+
+const premiumCategories = categories
+  .map((item) => item.value)
+  .filter(
+    (value) =>
+      value !== "all" && !freeCategories.includes(value)
+  );
 
 const categoryName = (value: string) =>
   categories.find((item) => item.value === value)?.label ?? value;
@@ -61,20 +79,22 @@ export default function PredictionsPage() {
     async function checkMembership() {
       const {
         data: { user },
+        error: authError,
       } = await supabase.auth.getUser();
 
-      if (!user) {
+      if (authError || !user) {
         router.replace("/login");
         return;
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select(
-          "role, membership_tier, membership_status, premium_expires_at"
-        )
-        .eq("id", user.id)
-        .single();
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select(
+            "role, membership_tier, membership_status, premium_expires_at"
+          )
+          .eq("id", user.id)
+          .single();
 
       if (profileError || !profile) {
         setError("Could not verify your membership. Please try again.");
@@ -178,7 +198,9 @@ export default function PredictionsPage() {
   if (accessLoading) {
     return (
       <main style={styles.page}>
-        <p style={{ color: "#e5bd65" }}>Checking membership...</p>
+        <p style={{ color: "#e5bd65" }}>
+          Checking membership...
+        </p>
       </main>
     );
   }
@@ -186,117 +208,152 @@ export default function PredictionsPage() {
   return (
     <main style={styles.page}>
       <div style={{ maxWidth: 1050, margin: "auto" }}>
-        <header style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 15,
-          borderBottom: "1px solid #253044",
-          paddingBottom: 22,
-        }}>
+        <header
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 15,
+            borderBottom: "1px solid #253044",
+            paddingBottom: 22,
+          }}
+        >
           <div>
-            <div style={{
-              color: "#d9ae52",
-              fontWeight: 800,
-              letterSpacing: 3,
-              fontSize: 20,
-            }}>
+            <div
+              style={{
+                color: "#d9ae52",
+                fontWeight: 800,
+                letterSpacing: 3,
+                fontSize: 20,
+              }}
+            >
               ODDSCOPE
             </div>
-            <div style={{
-              color: "#8490a3",
-              fontSize: 10,
-              letterSpacing: 3,
-              marginTop: 4,
-            }}>
+            <div
+              style={{
+                color: "#8490a3",
+                fontSize: 10,
+                letterSpacing: 3,
+                marginTop: 4,
+              }}
+            >
               SEE BEYOND THE ODDS
             </div>
           </div>
 
-          <Link href="/dashboard" style={{
-            color: "#e5bd65",
-            textDecoration: "none",
-            border: "1px solid #5d4a27",
-            borderRadius: 8,
-            padding: "10px 15px",
-            fontSize: 13,
-          }}>
+          <Link
+            href="/dashboard"
+            style={{
+              color: "#e5bd65",
+              textDecoration: "none",
+              border: "1px solid #5d4a27",
+              borderRadius: 8,
+              padding: "10px 15px",
+              fontSize: 13,
+            }}
+          >
             My Dashboard
           </Link>
         </header>
 
         <section style={{ padding: "38px 0 25px" }}>
-          <div style={{
-            color: "#d9ae52",
-            fontSize: 11,
-            fontWeight: 800,
-            letterSpacing: 3,
-          }}>
+          <div
+            style={{
+              color: "#d9ae52",
+              fontSize: 11,
+              fontWeight: 800,
+              letterSpacing: 3,
+            }}
+          >
             SPORTS INTELLIGENCE
           </div>
 
-          <h1 style={{
-            fontSize: "clamp(30px, 6vw, 46px)",
-            margin: "12px 0",
-            lineHeight: 1.1,
-          }}>
+          <h1
+            style={{
+              fontSize: "clamp(30px, 6vw, 46px)",
+              margin: "12px 0",
+              lineHeight: 1.1,
+            }}
+          >
             Premium Predictions
           </h1>
 
-          <p style={{
-            color: "#9aa5b5",
-            fontSize: 14,
-            lineHeight: 1.7,
-            maxWidth: 600,
-          }}>
-            Explore published match analysis, carefully selected markets
-            and prediction insights.
+          <p
+            style={{
+              color: "#9aa5b5",
+              fontSize: 14,
+              lineHeight: 1.7,
+              maxWidth: 600,
+            }}
+          >
+            Explore published match analysis, carefully selected
+            markets and prediction insights.
           </p>
 
-          <p style={{
-            color: "#e5bd65",
-            fontSize: 12,
-            fontWeight: 700,
-          }}>
-            Membership: {isAdmin ? "ADMIN" : isPremium ? "PREMIUM" : "FREE"}
+          <p
+            style={{
+              color: "#e5bd65",
+              fontSize: 12,
+              fontWeight: 700,
+            }}
+          >
+            Membership:{" "}
+            {isAdmin ? "ADMIN" : isPremium ? "PREMIUM" : "FREE"}
           </p>
         </section>
 
         {!isPremium && !isAdmin && (
-          <div style={{
-            ...styles.card,
-            marginBottom: 22,
-            borderColor: "#80632e",
-          }}>
+          <div
+            style={{
+              ...styles.card,
+              marginBottom: 22,
+              borderColor: "#80632e",
+            }}
+          >
             <h3 style={{ color: "#e5bd65", marginTop: 0 }}>
               Unlock All Predictions
             </h3>
-            <p style={{ color: "#aab5c5", fontSize: 13, lineHeight: 1.7 }}>
-              Upgrade to Premium to access Daily 2 Odds, Daily 5 Odds
-              and Correct Score predictions.
+
+            <p
+              style={{
+                color: "#aab5c5",
+                fontSize: 13,
+                lineHeight: 1.7,
+              }}
+            >
+              Upgrade to Premium to unlock Double Tips, Prime Safe
+              Tips, Daily 2, 5+ and 10+ Odds, HT/FT, Half-Time,
+              Full-Time, Double Chance, Draw No Bet, Correct Score,
+              High Odds, Basketball and Tennis predictions.
             </p>
-            <Link href="/upgrade" style={{
-              display: "inline-block",
-              background: "#e5bd65",
-              color: "#080d17",
-              textDecoration: "none",
-              padding: "11px 18px",
-              borderRadius: 7,
-              fontWeight: 800,
-              fontSize: 13,
-            }}>
+
+            <Link
+              href="/upgrade"
+              style={{
+                display: "inline-block",
+                background: "#e5bd65",
+                color: "#080d17",
+                textDecoration: "none",
+                padding: "11px 18px",
+                borderRadius: 7,
+                fontWeight: 800,
+                fontSize: 13,
+              }}
+            >
               Upgrade to Premium
             </Link>
           </div>
         )}
 
-        <section style={{
-          display: "flex",
-          gap: 10,
-          flexWrap: "wrap",
-          marginBottom: 28,
-        }}>
+        <section
+          style={{
+            display: "flex",
+            gap: 10,
+            flexWrap: "wrap",
+            marginBottom: 28,
+          }}
+        >
           {categories.map((category) => {
             const locked =
               !isAdmin &&
@@ -308,16 +365,21 @@ export default function PredictionsPage() {
                 key={category.value}
                 onClick={() => selectCategory(category.value)}
                 style={{
-                  background: activeCategory === category.value
-                    ? "#d9ae52"
-                    : "#121b2a",
-                  color: activeCategory === category.value
-                    ? "#111827"
-                    : locked ? "#d9ae52" : "#c1c9d5",
+                  background:
+                    activeCategory === category.value
+                      ? "#d9ae52"
+                      : "#121b2a",
+                  color:
+                    activeCategory === category.value
+                      ? "#111827"
+                      : locked
+                        ? "#d9ae52"
+                        : "#c1c9d5",
                   border: "1px solid",
-                  borderColor: activeCategory === category.value
-                    ? "#d9ae52"
-                    : "#2a374b",
+                  borderColor:
+                    activeCategory === category.value
+                      ? "#d9ae52"
+                      : "#2a374b",
                   padding: "10px 15px",
                   borderRadius: 7,
                   cursor: "pointer",
@@ -325,20 +387,23 @@ export default function PredictionsPage() {
                   fontWeight: 700,
                 }}
               >
-                {category.label}{locked ? " 🔒" : ""}
+                {category.label}
+                {locked ? " 🔒" : ""}
               </button>
             );
           })}
         </section>
 
-        <section style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 12,
-          marginBottom: 18,
-        }}>
+        <section
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+            marginBottom: 18,
+          }}
+        >
           <div>
             <h2 style={{ fontSize: 20, margin: 0 }}>
               Published Tips
@@ -365,23 +430,28 @@ export default function PredictionsPage() {
         </section>
 
         {loading && (
-          <div style={{
-            ...styles.card,
-            color: "#d9ae52",
-            textAlign: "center",
-          }}>
+          <div
+            style={{
+              ...styles.card,
+              color: "#d9ae52",
+              textAlign: "center",
+            }}
+          >
             Loading predictions...
           </div>
         )}
 
         {!loading && error && (
-          <div style={{
-            background: "#25151b",
-            border: "1px solid #63313d",
-            padding: 22,
-            borderRadius: 10,
-          }}>
+          <div
+            style={{
+              background: "#25151b",
+              border: "1px solid #63313d",
+              padding: 22,
+              borderRadius: 10,
+            }}
+          >
             <p style={{ color: "#ff9b9b" }}>{error}</p>
+
             <button
               onClick={() => setRefreshKey((value) => value + 1)}
               style={{
@@ -398,14 +468,17 @@ export default function PredictionsPage() {
         )}
 
         {!loading && !error && predictions.length === 0 && (
-          <div style={{
-            ...styles.card,
-            padding: 35,
-            textAlign: "center",
-          }}>
+          <div
+            style={{
+              ...styles.card,
+              padding: 35,
+              textAlign: "center",
+            }}
+          >
             <h3 style={{ color: "#e5bd65" }}>
               No Published Predictions Yet
             </h3>
+
             <p style={{ color: "#9aa5b5", fontSize: 13 }}>
               New tips will appear here when they are published.
             </p>
@@ -413,11 +486,14 @@ export default function PredictionsPage() {
         )}
 
         {!loading && !error && (
-          <div style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
-            gap: 17,
-          }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
+              gap: 17,
+            }}
+          >
             {predictions.map((prediction) => {
               const fixture = Array.isArray(prediction.fixtures)
                 ? prediction.fixtures[0]
@@ -428,142 +504,193 @@ export default function PredictionsPage() {
                   key={prediction.id}
                   style={styles.card}
                 >
-                  <div style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 10,
-                    marginBottom: 20,
-                  }}>
-                    <span style={{
-                      color: "#e5bd65",
-                      background: "#332b1b",
-                      padding: "7px 10px",
-                      borderRadius: 5,
-                      fontSize: 10,
-                      fontWeight: 800,
-                    }}>
-                      {categoryName(prediction.category).toUpperCase()}
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      marginBottom: 20,
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: "#e5bd65",
+                        background: "#332b1b",
+                        padding: "7px 10px",
+                        borderRadius: 5,
+                        fontSize: 10,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {categoryName(
+                        prediction.category
+                      ).toUpperCase()}
                     </span>
 
-                    <span style={{
-                      color: "#78d6a2",
-                      fontSize: 10,
-                      fontWeight: 800,
-                    }}>
+                    <span
+                      style={{
+                        color: "#78d6a2",
+                        fontSize: 10,
+                        fontWeight: 800,
+                      }}
+                    >
                       PUBLISHED
                     </span>
                   </div>
 
-                  <div style={{ textAlign: "center", marginBottom: 20 }}>
-                    <p style={{
-                      color: "#8795a9",
-                      fontSize: 11,
-                      marginBottom: 10,
-                    }}>
-                      {fixture?.competition ?? "Football"}
+                  <div
+                    style={{
+                      textAlign: "center",
+                      marginBottom: 20,
+                    }}
+                  >
+                    <p
+                      style={{
+                        color: "#8795a9",
+                        fontSize: 11,
+                        marginBottom: 10,
+                      }}
+                    >
+                      {fixture?.competition ?? "Sports"}
                     </p>
 
-                    <h3 style={{
-                      fontSize: 19,
-                      lineHeight: 1.4,
-                      margin: 0,
-                    }}>
+                    <h3
+                      style={{
+                        fontSize: 19,
+                        lineHeight: 1.4,
+                        margin: 0,
+                      }}
+                    >
                       {fixture
                         ? `${fixture.home_team} vs ${fixture.away_team}`
                         : "Match information unavailable"}
                     </h3>
 
                     {fixture?.kickoff_at && (
-                      <p style={{
-                        color: "#8490a3",
-                        fontSize: 11,
-                        marginTop: 9,
-                      }}>
-                        {new Date(fixture.kickoff_at).toLocaleString()}
+                      <p
+                        style={{
+                          color: "#8490a3",
+                          fontSize: 11,
+                          marginTop: 9,
+                        }}
+                      >
+                        {new Date(
+                          fixture.kickoff_at
+                        ).toLocaleString()}
                       </p>
                     )}
                   </div>
 
-                  <div style={{
-                    background: "#091321",
-                    border: "1px solid #26364d",
-                    borderRadius: 9,
-                    padding: 15,
-                  }}>
-                    <p style={{
-                      color: "#8290a4",
-                      fontSize: 10,
-                      margin: "0 0 6px",
-                    }}>
+                  <div
+                    style={{
+                      background: "#091321",
+                      border: "1px solid #26364d",
+                      borderRadius: 9,
+                      padding: 15,
+                    }}
+                  >
+                    <p
+                      style={{
+                        color: "#8290a4",
+                        fontSize: 10,
+                        margin: "0 0 6px",
+                      }}
+                    >
                       MARKET
                     </p>
-                    <p style={{
-                      fontWeight: 700,
-                      margin: "0 0 15px",
-                    }}>
+
+                    <p
+                      style={{
+                        fontWeight: 700,
+                        margin: "0 0 15px",
+                      }}
+                    >
                       {prediction.market}
                     </p>
 
-                    <p style={{
-                      color: "#8290a4",
-                      fontSize: 10,
-                      margin: "0 0 6px",
-                    }}>
+                    <p
+                      style={{
+                        color: "#8290a4",
+                        fontSize: 10,
+                        margin: "0 0 6px",
+                      }}
+                    >
                       PREDICTED SELECTION
                     </p>
-                    <p style={{
-                      color: "#e5bd65",
-                      fontWeight: 800,
-                      fontSize: 17,
-                      margin: 0,
-                    }}>
+
+                    <p
+                      style={{
+                        color: "#e5bd65",
+                        fontWeight: 800,
+                        fontSize: 17,
+                        margin: 0,
+                      }}
+                    >
                       {prediction.selection}
                     </p>
                   </div>
 
-                  <div style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: 10,
-                    marginTop: 15,
-                  }}>
-                    <div style={{
-                      background: "#182438",
-                      borderRadius: 8,
-                      padding: 13,
-                    }}>
-                      <p style={{
-                        color: "#8795a9",
-                        fontSize: 10,
-                        margin: 0,
-                      }}>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 10,
+                      marginTop: 15,
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: "#182438",
+                        borderRadius: 8,
+                        padding: 13,
+                      }}
+                    >
+                      <p
+                        style={{
+                          color: "#8795a9",
+                          fontSize: 10,
+                          margin: 0,
+                        }}
+                      >
                         DECIMAL ODDS
                       </p>
-                      <strong style={{
-                        color: "#e5bd65",
-                        fontSize: 23,
-                      }}>
-                        {Number(prediction.decimal_odds).toFixed(2)}
+
+                      <strong
+                        style={{
+                          color: "#e5bd65",
+                          fontSize: 23,
+                        }}
+                      >
+                        {Number(
+                          prediction.decimal_odds
+                        ).toFixed(2)}
                       </strong>
                     </div>
 
-                    <div style={{
-                      background: "#182438",
-                      borderRadius: 8,
-                      padding: 13,
-                    }}>
-                      <p style={{
-                        color: "#8795a9",
-                        fontSize: 10,
-                        margin: 0,
-                      }}>
+                    <div
+                      style={{
+                        background: "#182438",
+                        borderRadius: 8,
+                        padding: 13,
+                      }}
+                    >
+                      <p
+                        style={{
+                          color: "#8795a9",
+                          fontSize: 10,
+                          margin: 0,
+                        }}
+                      >
                         CONFIDENCE
                       </p>
-                      <strong style={{
-                        color: "#78d6a2",
-                        fontSize: 23,
-                      }}>
+
+                      <strong
+                        style={{
+                          color: "#78d6a2",
+                          fontSize: 23,
+                        }}
+                      >
                         {prediction.confidence}%
                       </strong>
                     </div>
@@ -571,65 +698,26 @@ export default function PredictionsPage() {
 
                   {prediction.rationale && (
                     <div style={{ marginTop: 17 }}>
-                      <p style={{
-                        color: "#e5bd65",
-                        fontSize: 11,
-                        fontWeight: 800,
-                      }}>
+                      <p
+                        style={{
+                          color: "#e5bd65",
+                          fontSize: 11,
+                          fontWeight: 800,
+                        }}
+                      >
                         ANALYSIS
                       </p>
-                      <p style={{
-                        color: "#b4becc",
-                        fontSize: 13,
-                        lineHeight: 1.7,
-                      }}>
+
+                      <p
+                        style={{
+                          color: "#b4becc",
+                          fontSize: 13,
+                          lineHeight: 1.7,
+                        }}
+                      >
                         {prediction.rationale}
                       </p>
                     </div>
                   )}
 
-                  {prediction.risk_note && (
-                    <div style={{
-                      borderLeft: "3px solid #d9ae52",
-                      paddingLeft: 10,
-                      marginTop: 15,
-                    }}>
-                      <p style={{
-                        color: "#d9ae52",
-                        fontSize: 10,
-                        fontWeight: 800,
-                      }}>
-                        RISK NOTE
-                      </p>
-                      <p style={{
-                        color: "#9aa5b5",
-                        fontSize: 12,
-                        lineHeight: 1.6,
-                      }}>
-                        {prediction.risk_note}
-                      </p>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        )}
-
-        <footer style={{
-          borderTop: "1px solid #253044",
-          marginTop: 45,
-          paddingTop: 20,
-          textAlign: "center",
-          color: "#718096",
-          fontSize: 11,
-          lineHeight: 1.8,
-        }}>
-          ODDSCOPE · SPORTS INTELLIGENCE
-          <br />
-          Predictions involve risk. No outcome is guaranteed.
-        </footer>
-      </div>
-    </main>
-  );
-}
+        {
