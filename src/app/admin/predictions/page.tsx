@@ -71,11 +71,10 @@ export default function PredictionsPage() {
   const [status, setStatus] = useState("draft");
 
   async function loadData() {
-    const { data: fixtureData, error: fixtureError } =
-      await supabase
-        .from("fixtures")
-        .select("id, competition, home_team, away_team, kickoff_at")
-        .order("kickoff_at", { ascending: true });
+    const { data: fixtureData, error: fixtureError } = await supabase
+      .from("fixtures")
+      .select("id, competition, home_team, away_team, kickoff_at")
+      .order("kickoff_at", { ascending: true });
 
     if (fixtureError) {
       setMessage("Fixture loading failed: " + fixtureError.message);
@@ -211,13 +210,9 @@ export default function PredictionsPage() {
         risk_note: riskNote,
         status,
         published_at:
-          status === "published"
-            ? new Date().toISOString()
-            : null,
+          status === "published" ? new Date().toISOString() : null,
         reviewed_by:
-          status === "published"
-            ? authData.user.id
-            : null,
+          status === "published" ? authData.user.id : null,
       };
 
       let error;
@@ -276,9 +271,7 @@ export default function PredictionsPage() {
     } catch (error) {
       setMessage(
         "Unexpected error: " +
-          (error instanceof Error
-            ? error.message
-            : String(error))
+          (error instanceof Error ? error.message : String(error))
       );
     } finally {
       setLoading(false);
@@ -286,9 +279,7 @@ export default function PredictionsPage() {
   }
 
   async function publishPrediction(id: string) {
-    if (!window.confirm("Publish this prediction now?")) {
-      return;
-    }
+    if (!window.confirm("Publish this prediction now?")) return;
 
     setLoading(true);
     setMessage("Publishing prediction...");
@@ -327,9 +318,7 @@ export default function PredictionsPage() {
     } catch (error) {
       setMessage(
         "Unexpected error: " +
-          (error instanceof Error
-            ? error.message
-            : String(error))
+          (error instanceof Error ? error.message : String(error))
       );
     } finally {
       setLoading(false);
@@ -365,18 +354,14 @@ export default function PredictionsPage() {
         return;
       }
 
-      if (editingId === id) {
-        resetForm();
-      }
+      if (editingId === id) resetForm();
 
       await loadData();
       setMessage("SUCCESS! Prediction deleted.");
     } catch (error) {
       setMessage(
         "Unexpected error: " +
-          (error instanceof Error
-            ? error.message
-            : String(error))
+          (error instanceof Error ? error.message : String(error))
       );
     } finally {
       setLoading(false);
@@ -403,7 +388,6 @@ export default function PredictionsPage() {
 
       <section className="section">
         <div className="eyebrow">PREDICTION CREATOR</div>
-
         <h2>
           {editingId ? "Edit Prediction" : "Create New Prediction"}
         </h2>
@@ -414,11 +398,7 @@ export default function PredictionsPage() {
             value={fixtureId}
             onChange={(e) => setFixtureId(e.target.value)}
             required
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 18px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           >
             <option value="">Choose a fixture</option>
             {fixtures.map((fixture) => (
@@ -434,11 +414,7 @@ export default function PredictionsPage() {
             value={category}
             onChange={(e) => setCategory(e.target.value)}
             required
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 18px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           >
             {categories.map((item) => (
               <option key={item.value} value={item.value}>
@@ -453,11 +429,7 @@ export default function PredictionsPage() {
             onChange={(e) => setMarket(e.target.value)}
             placeholder="e.g. Both Teams to Score, Corners, Cards, Asian Handicap"
             required
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 18px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           />
 
           <label>Selection</label>
@@ -466,11 +438,7 @@ export default function PredictionsPage() {
             onChange={(e) => setSelection(e.target.value)}
             placeholder="e.g. Arsenal to Win"
             required
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 18px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           />
 
           <label>Decimal Odds</label>
@@ -482,11 +450,7 @@ export default function PredictionsPage() {
             onChange={(e) => setOdds(e.target.value)}
             placeholder="e.g. 1.85"
             required
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 18px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           />
 
           <label>Confidence (%)</label>
@@ -497,11 +461,7 @@ export default function PredictionsPage() {
             value={confidence}
             onChange={(e) => setConfidence(e.target.value)}
             required
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 18px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           />
 
           <label>Analysis / Rationale</label>
@@ -510,11 +470,7 @@ export default function PredictionsPage() {
             onChange={(e) => setRationale(e.target.value)}
             placeholder="Explain the reasons behind this prediction."
             rows={4}
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 18px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           />
 
           <label>Risk Note</label>
@@ -523,22 +479,14 @@ export default function PredictionsPage() {
             onChange={(e) => setRiskNote(e.target.value)}
             placeholder="Explain possible risks."
             rows={3}
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 18px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
           />
 
           <label>Publishing Status</label>
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            style={{
-              width: "100%",
-              padding: 12,
-              margin: "8px 0 20px",
-            }}
+            style={{ width: "100%", padding: 12, margin: "8px 0 20px" }}
           >
             <option value="draft">Save as Draft</option>
             <option value="pending_review">Pending Review</option>
@@ -591,10 +539,7 @@ export default function PredictionsPage() {
             );
 
             return (
-              <article
-                className="market-card"
-                key={prediction.id}
-              >
+              <article className="market-card" key={prediction.id}>
                 <div className="eyebrow">
                   {categoryLabels[prediction.category] ??
                     prediction.category}
@@ -636,9 +581,7 @@ export default function PredictionsPage() {
                       type="button"
                       className="gold-button"
                       disabled={loading}
-                      onClick={() =>
-                        publishPrediction(prediction.id)
-                      }
+                      onClick={() => publishPrediction(prediction.id)}
                     >
                       Publish
                     </button>
@@ -647,9 +590,7 @@ export default function PredictionsPage() {
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() =>
-                      deletePrediction(prediction.id)
-                    }
+                    onClick={() => deletePrediction(prediction.id)}
                   >
                     Delete
                   </button>
@@ -662,4 +603,4 @@ export default function PredictionsPage() {
     </main>
   );
 }
-      
+    
