@@ -1,32 +1,33 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 type Fixture = {
-  id: string;
-  competition: string;
   home_team: string;
   away_team: string;
+  competition: string;
   kickoff_at: string;
 };
 
 type Prediction = {
   id: string;
-  fixture_id: string | null;
   category: string;
   market: string;
   selection: string;
-  decimal_odds: number | null;
-  confidence: number | null;
-  status: string;
-  rationale?: string | null;
-  risk_note?: string | null;
+  decimal_odds: number;
+  confidence: number;
+  rationale: string | null;
+  risk_note: string | null;
+  published_at: string | null;
+  fixtures: Fixture | Fixture[] | null;
 };
 
 const categories = [
+  { label: "All Tips", value: "all" },
   { label: "Single Tips", value: "single" },
   { label: "Double Tips", value: "double_tips" },
   { label: "Accumulator Tips", value: "accumulator" },
@@ -36,570 +37,689 @@ const categories = [
   { label: "Daily 5+ Odds", value: "daily_5_odds" },
   { label: "Daily 10+ Odds", value: "daily_10_odds" },
   { label: "HT / FT", value: "ht_ft" },
-  { label: "Half-Time Predictions", value: "half_time" },
-  { label: "Full-Time Predictions", value: "full_time" },
+  { label: "Half-Time", value: "half_time" },
+  { label: "Full-Time", value: "full_time" },
   { label: "Double Chance", value: "double_chance" },
   { label: "Draw No Bet", value: "draw_no_bet" },
   { label: "Correct Score", value: "correct_score" },
   { label: "High Odds Tips", value: "high_odds" },
-  { label: "Basketball Tips", value: "basketball" },
-  { label: "Tennis Tips", value: "tennis" },
+  { label: "Basketball", value: "basketball" },
+  { label: "Tennis", value: "tennis" },
 ];
 
-const categoryLabels: Record<string, string> = Object.fromEntries(
-  categories.map((item) => [item.value, item.label])
-);
+const freeCategories = [
+  "single",
+  "accumulator",
+  "over_under",
+];
+
+const premiumCategories = categories
+  .map((item) => item.value)
+  .filter(
+    (value) =>
+      value !== "all" && !freeCategories.includes(value)
+  );
+
+const categoryName = (value: string) =>
+  categories.find((item) => item.value === value)?.label ?? value;
 
 export default function PredictionsPage() {
   const router = useRouter();
 
-  const [checking, setChecking] = useState(true);
-  const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [predictions, setPredictions] = useState<Prediction[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-
-  const [fixtureId, setFixtureId] = useState("");
-  const [category, setCategory] = useState("single");
-  const [market, setMarket] = useState("");
-  const [selection, setSelection] = useState("");
-  const [odds, setOdds] = useState("");
-  const [confidence, setConfidence] = useState("70");
-  const [rationale, setRationale] = useState("");
-  const [riskNote, setRiskNote] = useState("");
-  const [status, setStatus] = useState("draft");
-
-  async function loadData() {
-    const { data: fixtureData, error: fixtureError } = await supabase
-      .from("fixtures")
-      .select("id, competition, home_team, away_team, kickoff_at")
-      .order("kickoff_at", { ascending: true });
-
-    if (fixtureError) {
-      setMessage("Fixture loading failed: " + fixtureError.message);
-      return false;
-    }
-
-    setFixtures(fixtureData ?? []);
-
-    const { data: predictionData, error: predictionError } =
-      await supabase
-        .from("predictions")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-    if (predictionError) {
-      setMessage("Prediction loading failed: " + predictionError.message);
-      return false;
-    }
-
-    setPredictions(predictionData ?? []);
-    return true;
-  }
+  const [activeCategory, setActiveCategory] = useState("all");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [accessLoading, setAccessLoading] = useState(true);
+  const [isPremium, setIsPremium] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
-    async function checkAdmin() {
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser();
+    async function checkMembership() {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
 
-      if (authError || !authData.user) {
+      if (authError || !user) {
         router.replace("/login");
         return;
       }
 
-      const { data: profile, error } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", authData.user.id)
-        .single();
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select(
+            "role, membership_tier, membership_status, premium_expires_at"
+          )
+          .eq("id", user.id)
+          .single();
 
-      if (error || profile?.role !== "admin") {
-        router.replace("/dashboard");
+      if (profileError || !profile) {
+        setError(
+          "Could not verify your membership. Please try again."
+        );
+        setAccessLoading(false);
+        setLoading(false);
         return;
       }
 
-      await loadData();
-      setChecking(false);
+      const admin = profile.role === "admin";
+
+      const premium =
+        profile.membership_tier === "premium" &&
+        profile.membership_status === "active" &&
+        !!profile.premium_expires_at &&
+        new Date(profile.premium_expires_at).getTime() > Date.now();
+
+      setIsAdmin(admin);
+      setIsPremium(premium);
+      setAccessLoading(false);
     }
 
-    checkAdmin();
+    checkMembership();
   }, [router]);
 
-  function resetForm() {
-    setEditingId(null);
-    setFixtureId("");
-    setCategory("single");
-    setMarket("");
-    setSelection("");
-    setOdds("");
-    setConfidence("70");
-    setRationale("");
-    setRiskNote("");
-    setStatus("draft");
-  }
-
-  function editPrediction(prediction: Prediction) {
-    setEditingId(prediction.id);
-    setFixtureId(prediction.fixture_id ?? "");
-    setCategory(prediction.category);
-    setMarket(prediction.market);
-    setSelection(prediction.selection);
-    setOdds(
-      prediction.decimal_odds !== null
-        ? String(prediction.decimal_odds)
-        : ""
-    );
-    setConfidence(
-      prediction.confidence !== null
-        ? String(prediction.confidence)
-        : "70"
-    );
-    setRationale(prediction.rationale ?? "");
-    setRiskNote(prediction.risk_note ?? "");
-    setStatus(prediction.status);
-
-    setMessage("Editing prediction. Make your changes below.");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  async function createPrediction(
-    e: React.FormEvent<HTMLFormElement>
-  ) {
-    e.preventDefault();
-
-    if (!Number.isFinite(Number(odds)) || Number(odds) <= 1) {
-      setMessage("Please enter valid decimal odds greater than 1.00.");
-      return;
-    }
-
-    if (
-      !Number.isFinite(Number(confidence)) ||
-      Number(confidence) < 0 ||
-      Number(confidence) > 100
-    ) {
-      setMessage("Confidence must be between 0 and 100.");
-      return;
-    }
+  const loadPredictions = useCallback(async () => {
+    if (accessLoading) return;
 
     setLoading(true);
-    setMessage(
-      editingId ? "Updating prediction..." : "Saving prediction..."
-    );
+    setError("");
 
-    try {
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser();
-
-      if (authError || !authData.user) {
-        setMessage(
-          "Login error: " +
-            (authError?.message ?? "Please sign in again.")
-        );
-        return;
-      }
-
-      const predictionData = {
-        fixture_id: fixtureId,
+    let query = supabase
+      .from("predictions")
+      .select(`
+        id,
         category,
-        market: market.trim(),
-        selection: selection.trim(),
-        decimal_odds: Number(odds),
-        confidence: Number(confidence),
+        market,
+        selection,
+        decimal_odds,
+        confidence,
         rationale,
-        risk_note: riskNote,
-        status,
-        published_at:
-          status === "published" ? new Date().toISOString() : null,
-        reviewed_by:
-          status === "published" ? authData.user.id : null,
-      };
+        risk_note,
+        published_at,
+        fixtures (
+          home_team,
+          away_team,
+          competition,
+          kickoff_at
+        )
+      `)
+      .eq("status", "published")
+      .order("published_at", { ascending: false });
 
-      let error;
-
-      if (editingId) {
-        const result = await supabase
-          .from("predictions")
-          .update(predictionData)
-          .eq("id", editingId)
-          .select();
-
-        error = result.error;
-
-        if (!error && (!result.data || result.data.length === 0)) {
-          setMessage("Update failed: no record was returned.");
-          return;
-        }
-      } else {
-        const result = await supabase
-          .from("predictions")
-          .insert({
-            ...predictionData,
-            created_by: authData.user.id,
-          })
-          .select();
-
-        error = result.error;
-
-        if (!error && (!result.data || result.data.length === 0)) {
-          setMessage("Save failed: no record was returned.");
-          return;
-        }
-      }
-
-      if (error) {
-        setMessage("SAVE FAILED: " + error.message);
-        return;
-      }
-
-      const wasEditing = Boolean(editingId);
-      const savedStatus = status;
-
-      resetForm();
-
-      const refreshed = await loadData();
-
-      if (refreshed) {
-        setMessage(
-          wasEditing
-            ? "SUCCESS! Prediction updated."
-            : savedStatus === "published"
-              ? "SUCCESS! Prediction published."
-              : "SUCCESS! Prediction saved."
-        );
-      }
-    } catch (error) {
-      setMessage(
-        "Unexpected error: " +
-          (error instanceof Error ? error.message : String(error))
-      );
-    } finally {
-      setLoading(false);
+    if (activeCategory !== "all") {
+      query = query.eq("category", activeCategory);
     }
-  }
 
-  async function publishPrediction(id: string) {
-    if (!window.confirm("Publish this prediction now?")) return;
+    const { data, error: queryError } = await query;
 
-    setLoading(true);
-    setMessage("Publishing prediction...");
-
-    try {
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser();
-
-      if (authError || !authData.user) {
-        setMessage("Please sign in again.");
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from("predictions")
-        .update({
-          status: "published",
-          published_at: new Date().toISOString(),
-          reviewed_by: authData.user.id,
-        })
-        .eq("id", id)
-        .select();
-
-      if (error) {
-        setMessage("PUBLISH FAILED: " + error.message);
-        return;
-      }
-
-      if (!data || data.length === 0) {
-        setMessage("Publish failed: prediction was not updated.");
-        return;
-      }
-
-      await loadData();
-      setMessage("SUCCESS! Prediction published.");
-    } catch (error) {
-      setMessage(
-        "Unexpected error: " +
-          (error instanceof Error ? error.message : String(error))
-      );
-    } finally {
-      setLoading(false);
+    if (queryError) {
+      setError(queryError.message);
+      setPredictions([]);
+    } else {
+      setPredictions((data ?? []) as unknown as Prediction[]);
     }
-  }
 
-  async function deletePrediction(id: string) {
+    setLoading(false);
+  }, [activeCategory, accessLoading]);
+
+  useEffect(() => {
+    loadPredictions();
+  }, [loadPredictions, refreshKey]);
+
+  function selectCategory(value: string) {
     if (
-      !window.confirm(
-        "Are you sure you want to permanently delete this prediction?"
-      )
+      !isAdmin &&
+      !isPremium &&
+      premiumCategories.includes(value)
     ) {
+      router.push("/upgrade");
       return;
     }
 
-    setLoading(true);
-    setMessage("Deleting prediction...");
-
-    try {
-      const { data, error } = await supabase
-        .from("predictions")
-        .delete()
-        .eq("id", id)
-        .select();
-
-      if (error) {
-        setMessage("DELETE FAILED: " + error.message);
-        return;
-      }
-
-      if (!data || data.length === 0) {
-        setMessage("Delete failed: no prediction was deleted.");
-        return;
-      }
-
-      if (editingId === id) resetForm();
-
-      await loadData();
-      setMessage("SUCCESS! Prediction deleted.");
-    } catch (error) {
-      setMessage(
-        "Unexpected error: " +
-          (error instanceof Error ? error.message : String(error))
-      );
-    } finally {
-      setLoading(false);
-    }
+    setActiveCategory(value);
   }
 
-  if (checking) {
+  const styles: Record<string, React.CSSProperties> = {
+    page: {
+      minHeight: "100vh",
+      background: "#080d17",
+      color: "#f4f5f7",
+      padding: "30px 16px 70px",
+    },
+    card: {
+      background: "linear-gradient(145deg, #142033, #0e1725)",
+      border: "1px solid #2a3b53",
+      borderRadius: 13,
+      padding: 20,
+    },
+  };
+
+  if (accessLoading) {
     return (
-      <main className="container section">
-        <p>Checking administrator access...</p>
+      <main style={styles.page}>
+        <p style={{ color: "#e5bd65" }}>
+          Checking membership...
+        </p>
       </main>
     );
   }
 
   return (
-    <main className="container section">
-      <div className="eyebrow">ODDSCOPE CONTROL CENTER</div>
-      <h1>Predictions Manager</h1>
-      <p>Create, edit, publish and manage predictions.</p>
-
-      <a href="/admin" className="gold-button">
-        Back to Admin Dashboard
-      </a>
-
-      <section className="section">
-        <div className="eyebrow">PREDICTION CREATOR</div>
-        <h2>
-          {editingId ? "Edit Prediction" : "Create New Prediction"}
-        </h2>
-
-        <form onSubmit={createPrediction} className="market-card">
-          <label>Select Match</label>
-          <select
-            value={fixtureId}
-            onChange={(e) => setFixtureId(e.target.value)}
-            required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
-          >
-            <option value="">Choose a fixture</option>
-            {fixtures.map((fixture) => (
-              <option key={fixture.id} value={fixture.id}>
-                {fixture.home_team} vs {fixture.away_team} —{" "}
-                {fixture.competition}
-              </option>
-            ))}
-          </select>
-
-          <label>Prediction Category</label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
-          >
-            {categories.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-
-          <label>Market</label>
-          <input
-            value={market}
-            onChange={(e) => setMarket(e.target.value)}
-            placeholder="e.g. Both Teams to Score, Corners, Cards, Asian Handicap"
-            required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
-          />
-
-          <label>Selection</label>
-          <input
-            value={selection}
-            onChange={(e) => setSelection(e.target.value)}
-            placeholder="e.g. Arsenal to Win"
-            required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
-          />
-
-          <label>Decimal Odds</label>
-          <input
-            type="number"
-            min="1.01"
-            step="0.01"
-            value={odds}
-            onChange={(e) => setOdds(e.target.value)}
-            placeholder="e.g. 1.85"
-            required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
-          />
-
-          <label>Confidence (%)</label>
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={confidence}
-            onChange={(e) => setConfidence(e.target.value)}
-            required
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
-          />
-
-          <label>Analysis / Rationale</label>
-          <textarea
-            value={rationale}
-            onChange={(e) => setRationale(e.target.value)}
-            placeholder="Explain the reasons behind this prediction."
-            rows={4}
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
-          />
-
-          <label>Risk Note</label>
-          <textarea
-            value={riskNote}
-            onChange={(e) => setRiskNote(e.target.value)}
-            placeholder="Explain possible risks."
-            rows={3}
-            style={{ width: "100%", padding: 12, margin: "8px 0 18px" }}
-          />
-
-          <label>Publishing Status</label>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            style={{ width: "100%", padding: 12, margin: "8px 0 20px" }}
-          >
-            <option value="draft">Save as Draft</option>
-            <option value="pending_review">Pending Review</option>
-            <option value="published">Publish Now</option>
-          </select>
-
-          <button
-            type="submit"
-            className="gold-button"
-            disabled={loading || fixtures.length === 0}
-          >
-            {loading
-              ? "Saving..."
-              : editingId
-                ? "Update Prediction"
-                : "Save Prediction"}
-          </button>
-
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              disabled={loading}
-              style={{ marginLeft: 10 }}
+    <main style={styles.page}>
+      <div style={{ maxWidth: 1050, margin: "auto" }}>
+        <header
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 15,
+            borderBottom: "1px solid #253044",
+            paddingBottom: 22,
+          }}
+        >
+          <div>
+            <div
+              style={{
+                color: "#d9ae52",
+                fontWeight: 800,
+                letterSpacing: 3,
+                fontSize: 20,
+              }}
             >
-              Cancel Edit
-            </button>
-          )}
-        </form>
+              ODDSCOPE
+            </div>
 
-        {message && (
-          <p style={{ marginTop: 15, overflowWrap: "anywhere" }}>
-            {message}
+            <div
+              style={{
+                color: "#8490a3",
+                fontSize: 10,
+                letterSpacing: 3,
+                marginTop: 4,
+              }}
+            >
+              SEE BEYOND THE ODDS
+            </div>
+          </div>
+
+          <Link
+            href="/dashboard"
+            style={{
+              color: "#e5bd65",
+              textDecoration: "none",
+              border: "1px solid #5d4a27",
+              borderRadius: 8,
+              padding: "10px 15px",
+              fontSize: 13,
+            }}
+          >
+            My Dashboard
+          </Link>
+        </header>
+
+        <section style={{ padding: "38px 0 25px" }}>
+          <div
+            style={{
+              color: "#d9ae52",
+              fontSize: 11,
+              fontWeight: 800,
+              letterSpacing: 3,
+            }}
+          >
+            SPORTS INTELLIGENCE
+          </div>
+
+          <h1
+            style={{
+              fontSize: "clamp(30px, 6vw, 46px)",
+              margin: "12px 0",
+              lineHeight: 1.1,
+            }}
+          >
+            Premium Predictions
+          </h1>
+
+          <p
+            style={{
+              color: "#9aa5b5",
+              fontSize: 14,
+              lineHeight: 1.7,
+              maxWidth: 600,
+            }}
+          >
+            Explore published match analysis, carefully selected
+            markets and prediction insights.
           </p>
+
+          <p
+            style={{
+              color: "#e5bd65",
+              fontSize: 12,
+              fontWeight: 700,
+            }}
+          >
+            Membership:{" "}
+            {isAdmin ? "ADMIN" : isPremium ? "PREMIUM" : "FREE"}
+          </p>
+        </section>
+
+        {!isPremium && !isAdmin && (
+          <div
+            style={{
+              ...styles.card,
+              marginBottom: 22,
+              borderColor: "#80632e",
+            }}
+          >
+            <h3 style={{ color: "#e5bd65", marginTop: 0 }}>
+              Unlock All Predictions
+            </h3>
+
+            <p
+              style={{
+                color: "#aab5c5",
+                fontSize: 13,
+                lineHeight: 1.7,
+              }}
+            >
+              Upgrade to Premium to unlock Double Tips, Prime Safe
+              Tips, Daily 2, 5+ and 10+ Odds, HT/FT, Half-Time,
+              Full-Time, Double Chance, Draw No Bet, Correct Score,
+              High Odds, Basketball and Tennis predictions.
+            </p>
+
+            <Link
+              href="/upgrade"
+              style={{
+                display: "inline-block",
+                background: "#e5bd65",
+                color: "#080d17",
+                textDecoration: "none",
+                padding: "11px 18px",
+                borderRadius: 7,
+                fontWeight: 800,
+                fontSize: 13,
+              }}
+            >
+              Upgrade to Premium
+            </Link>
+          </div>
         )}
-      </section>
 
-      <section className="section">
-        <div className="eyebrow">PREDICTION RECORDS</div>
-        <h2>Saved Predictions ({predictions.length})</h2>
-
-        {predictions.length === 0 && (
-          <p>No predictions have been created yet.</p>
-        )}
-
-        <div className="market-grid">
-          {predictions.map((prediction) => {
-            const fixture = fixtures.find(
-              (item) => item.id === prediction.fixture_id
-            );
+        <section
+          style={{
+            display: "flex",
+            gap: 10,
+            flexWrap: "wrap",
+            marginBottom: 28,
+          }}
+        >
+          {categories.map((category) => {
+            const locked =
+              !isAdmin &&
+              !isPremium &&
+              premiumCategories.includes(category.value);
 
             return (
-              <article className="market-card" key={prediction.id}>
-                <div className="eyebrow">
-                  {categoryLabels[prediction.category] ??
-                    prediction.category}
-                </div>
-
-                <h3>
-                  {fixture
-                    ? `${fixture.home_team} vs ${fixture.away_team}`
-                    : "Fixture unavailable"}
-                </h3>
-
-                <p>Market: {prediction.market}</p>
-                <p>Selection: {prediction.selection}</p>
-                <p>Odds: {prediction.decimal_odds ?? "Not set"}</p>
-                <p>
-                  Confidence: {prediction.confidence ?? "Not set"}%
-                </p>
-                <p>Status: {prediction.status}</p>
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: 8,
-                    marginTop: 16,
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="gold-button"
-                    disabled={loading}
-                    onClick={() => editPrediction(prediction)}
-                  >
-                    Edit
-                  </button>
-
-                  {prediction.status !== "published" && (
-                    <button
-                      type="button"
-                      className="gold-button"
-                      disabled={loading}
-                      onClick={() => publishPrediction(prediction.id)}
-                    >
-                      Publish
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => deletePrediction(prediction.id)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </article>
+              <button
+                key={category.value}
+                onClick={() => selectCategory(category.value)}
+                style={{
+                  background:
+                    activeCategory === category.value
+                      ? "#d9ae52"
+                      : "#121b2a",
+                  color:
+                    activeCategory === category.value
+                      ? "#111827"
+                      : locked
+                        ? "#d9ae52"
+                        : "#c1c9d5",
+                  border: "1px solid",
+                  borderColor:
+                    activeCategory === category.value
+                      ? "#d9ae52"
+                      : "#2a374b",
+                  padding: "10px 15px",
+                  borderRadius: 7,
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                {category.label}
+                {locked ? " 🔒" : ""}
+              </button>
             );
           })}
-        </div>
-      </section>
-    </main>
-  );
-}
+        </section>
+
+        <section
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+            marginBottom: 18,
+          }}
+        >
+          <div>
+            <h2 style={{ fontSize: 20, margin: 0 }}>
+              Published Tips
+            </h2>
+
+            <p style={{ color: "#8793a5", fontSize: 12 }}>
+              {predictions.length} prediction(s) available
+            </p>
+          </div>
+
+          <button
+            onClick={() => setRefreshKey((value) => value + 1)}
+            disabled={loading}
+            style={{
+              background: "#182438",
+              color: "#e5bd65",
+              border: "1px solid #34435b",
+              borderRadius: 7,
+              padding: "10px 16px",
+              cursor: "pointer",
+            }}
+          >
+            {loading ? "Refreshing..." : "↻ Refresh"}
+          </button>
+        </section>
+
+        {loading && (
+          <div
+            style={{
+              ...styles.card,
+              color: "#d9ae52",
+              textAlign: "center",
+            }}
+          >
+            Loading predictions...
+          </div>
+        )}
+
+        {!loading && error && (
+          <div
+            style={{
+              background: "#25151b",
+              border: "1px solid #63313d",
+              padding: 22,
+              borderRadius: 10,
+            }}
+          >
+            <p style={{ color: "#ff9b9b" }}>{error}</p>
+
+            <button
+              onClick={() => setRefreshKey((value) => value + 1)}
+              style={{
+                padding: "10px 15px",
+                background: "#d9ae52",
+                border: 0,
+                borderRadius: 6,
+                cursor: "pointer",
+              }}
+            >
+              Try Again
+            </button>
+          </div>
+        )}
+
+        {!loading && !error && predictions.length === 0 && (
+          <div
+            style={{
+              ...styles.card,
+              padding: 35,
+              textAlign: "center",
+            }}
+          >
+            <h3 style={{ color: "#e5bd65" }}>
+              No Published Predictions Yet
+            </h3>
+
+            <p style={{ color: "#9aa5b5", fontSize: 13 }}>
+              New tips will appear here when they are published.
+            </p>
+          </div>
+        )}
+
+        {!loading && !error && (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
+              gap: 17,
+            }}
+          >
+            {predictions.map((prediction) => {
+              const fixture = Array.isArray(prediction.fixtures)
+                ? prediction.fixtures[0]
+                : prediction.fixtures;
+
+              return (
+                <article
+                  key={prediction.id}
+                  style={styles.card}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      marginBottom: 20,
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: "#e5bd65",
+                        background: "#332b1b",
+                        padding: "7px 10px",
+                        borderRadius: 5,
+                        fontSize: 10,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {categoryName(
+                        prediction.category
+                      ).toUpperCase()}
+                    </span>
+
+                    <span
+                      style={{
+                        color: "#78d6a2",
+                        fontSize: 10,
+                        fontWeight: 800,
+                      }}
+                    >
+                      PUBLISHED
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      textAlign: "center",
+                      marginBottom: 20,
+                    }}
+                  >
+                    <p
+                      style={{
+                        color: "#8795a9",
+                        fontSize: 11,
+                        marginBottom: 10,
+                      }}
+                    >
+                      {fixture?.competition ?? "Sports"}
+                    </p>
+
+                    <h3
+                      style={{
+                        fontSize: 19,
+                        lineHeight: 1.4,
+                        margin: 0,
+                      }}
+                    >
+                      {fixture
+                        ? `${fixture.home_team} vs ${fixture.away_team}`
+                        : "Match information unavailable"}
+                    </h3>
+
+                    {fixture?.kickoff_at && (
+                      <p
+                        style={{
+                          color: "#8490a3",
+                          fontSize: 11,
+                          marginTop: 9,
+                        }}
+                      >
+                        {new Date(
+                          fixture.kickoff_at
+                        ).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      background: "#091321",
+                      border: "1px solid #26364d",
+                      borderRadius: 9,
+                      padding: 15,
+                    }}
+                  >
+                    <p
+                      style={{
+                        color: "#8290a4",
+                        fontSize: 10,
+                        margin: "0 0 6px",
+                      }}
+                    >
+                      MARKET
+                    </p>
+
+                    <p
+                      style={{
+                        fontWeight: 700,
+                        margin: "0 0 15px",
+                      }}
+                    >
+                      {prediction.market}
+                    </p>
+
+                    <p
+                      style={{
+                        color: "#8290a4",
+                        fontSize: 10,
+                        margin: "0 0 6px",
+                      }}
+                    >
+                      PREDICTED SELECTION
+                    </p>
+
+                    <p
+                      style={{
+                        color: "#e5bd65",
+                        fontWeight: 800,
+                        fontSize: 17,
+                        margin: 0,
+                      }}
+                    >
+                      {prediction.selection}
+                    </p>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 10,
+                      marginTop: 15,
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: "#182438",
+                        borderRadius: 8,
+                        padding: 13,
+                      }}
+                    >
+                      <p
+                        style={{
+                          color: "#8795a9",
+                          fontSize: 10,
+                          margin: 0,
+                        }}
+                      >
+                        DECIMAL ODDS
+                      </p>
+
+                      <strong
+                        style={{
+                          color: "#e5bd65",
+                          fontSize: 23,
+                        }}
+                      >
+                        {Number(
+                          prediction.decimal_odds
+                        ).toFixed(2)}
+                      </strong>
+                    </div>
+
+                    <div
+                      style={{
+                        background: "#182438",
+                        borderRadius: 8,
+                        padding: 13,
+                      }}
+                    >
+                      <p
+                        style={{
+                          color: "#8795a9",
+                          fontSize: 10,
+                          margin: 0,
+                        }}
+                      >
+                        CONFIDENCE
+                      </p>
+
+                      <strong
+                        style={{
+                          color: "#78d6a2",
+                          fontSize: 23,
+                        }}
+                      >
+                        {prediction.confidence}%
+                      </strong>
+                    </div>
+                  </div>
+
+                  {prediction.rationale && (
+                    <div style={{ marginTop: 17 }}>
+                      <p
+                        style={{
+                          color: "#e5bd65",
+                          fontSize: 11,
+                          fontWeight: 800,
+                        }}
+                      >
+                        ANALYSIS
+                      </p>
+
+                      <p
+                        style={{
+                          color: "#b4becc",
+                          fontSize: 13,
+                          lineHeight: 1.7,
+                        }}
+                      >
+                        {prediction.rationale}
+                      </p>
+                    </div>
+                  )
