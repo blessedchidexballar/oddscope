@@ -28,12 +28,27 @@ type Prediction = {
 
 const categories = [
   { label: "Single Tips", value: "single" },
-  { label: "Accumulator", value: "accumulator" },
+  { label: "Double Tips", value: "double_tips" },
+  { label: "Accumulator Tips", value: "accumulator" },
+  { label: "Prime Safe Tips", value: "safe_tips" },
   { label: "Over / Under", value: "over_under" },
   { label: "Daily 2 Odds", value: "daily_2_odds" },
-  { label: "Daily 5 Odds", value: "daily_5_odds" },
+  { label: "Daily 5+ Odds", value: "daily_5_odds" },
+  { label: "Daily 10+ Odds", value: "daily_10_odds" },
+  { label: "HT / FT", value: "ht_ft" },
+  { label: "Half-Time Predictions", value: "half_time" },
+  { label: "Full-Time Predictions", value: "full_time" },
+  { label: "Double Chance", value: "double_chance" },
+  { label: "Draw No Bet", value: "draw_no_bet" },
   { label: "Correct Score", value: "correct_score" },
+  { label: "High Odds Tips", value: "high_odds" },
+  { label: "Basketball Tips", value: "basketball" },
+  { label: "Tennis Tips", value: "tennis" },
 ];
+
+const categoryLabels: Record<string, string> = Object.fromEntries(
+  categories.map((item) => [item.value, item.label])
+);
 
 export default function PredictionsPage() {
   const router = useRouter();
@@ -146,7 +161,6 @@ export default function PredictionsPage() {
     setStatus(prediction.status);
 
     setMessage("Editing prediction. Make your changes below.");
-
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -154,6 +168,20 @@ export default function PredictionsPage() {
     e: React.FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
+
+    if (!Number.isFinite(Number(odds)) || Number(odds) <= 1) {
+      setMessage("Please enter valid decimal odds greater than 1.00.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(Number(confidence)) ||
+      Number(confidence) < 0 ||
+      Number(confidence) > 100
+    ) {
+      setMessage("Confidence must be between 0 and 100.");
+      return;
+    }
 
     setLoading(true);
     setMessage(
@@ -175,8 +203,8 @@ export default function PredictionsPage() {
       const predictionData = {
         fixture_id: fixtureId,
         category,
-        market,
-        selection,
+        market: market.trim(),
+        selection: selection.trim(),
         decimal_odds: Number(odds),
         confidence: Number(confidence),
         rationale,
@@ -230,6 +258,7 @@ export default function PredictionsPage() {
       }
 
       const wasEditing = Boolean(editingId);
+      const savedStatus = status;
 
       resetForm();
 
@@ -239,7 +268,7 @@ export default function PredictionsPage() {
         setMessage(
           wasEditing
             ? "SUCCESS! Prediction updated."
-            : status === "published"
+            : savedStatus === "published"
               ? "SUCCESS! Prediction published."
               : "SUCCESS! Prediction saved."
         );
@@ -366,7 +395,7 @@ export default function PredictionsPage() {
     <main className="container section">
       <div className="eyebrow">ODDSCOPE CONTROL CENTER</div>
       <h1>Predictions Manager</h1>
-      <p>Create, edit, publish and manage football predictions.</p>
+      <p>Create, edit, publish and manage predictions.</p>
 
       <a href="/admin" className="gold-button">
         Back to Admin Dashboard
@@ -404,6 +433,7 @@ export default function PredictionsPage() {
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
+            required
             style={{
               width: "100%",
               padding: 12,
@@ -421,7 +451,7 @@ export default function PredictionsPage() {
           <input
             value={market}
             onChange={(e) => setMarket(e.target.value)}
-            placeholder="e.g. Match Result, Over 2.5 Goals"
+            placeholder="e.g. Both Teams to Score, Corners, Cards, Asian Handicap"
             required
             style={{
               width: "100%",
@@ -566,7 +596,8 @@ export default function PredictionsPage() {
                 key={prediction.id}
               >
                 <div className="eyebrow">
-                  {prediction.category}
+                  {categoryLabels[prediction.category] ??
+                    prediction.category}
                 </div>
 
                 <h3>
@@ -631,3 +662,4 @@ export default function PredictionsPage() {
     </main>
   );
 }
+      
