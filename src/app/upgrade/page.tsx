@@ -22,6 +22,7 @@ export default function UpgradePage() {
   const [membership, setMembership] = useState("free");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [paymentLoading, setPaymentLoading] = useState(false);
 
   useEffect(() => {
     async function loadPage() {
@@ -54,6 +55,20 @@ export default function UpgradePage() {
         setPlans(data || []);
       }
 
+      const paymentStatus = new URLSearchParams(
+        window.location.search
+      ).get("payment");
+
+      if (paymentStatus === "success") {
+        setMessage(
+          "Payment verified. Your Premium membership has been activated."
+        );
+      } else if (paymentStatus && paymentStatus !== "success") {
+        setError(
+          "We could not confirm your payment. If money was deducted, please contact support before trying again."
+        );
+      }
+
       setLoading(false);
     }
 
@@ -63,6 +78,58 @@ export default function UpgradePage() {
   function choosePlan(plan: Plan) {
     setSelectedPlan(plan);
     setMessage("");
+    setError("");
+  }
+
+  async function handlePayment() {
+    if (!selectedPlan || paymentLoading) return;
+
+    setPaymentLoading(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError || !session?.access_token) {
+        setError("Your login session has expired. Please sign in again.");
+        setPaymentLoading(false);
+        return;
+      }
+
+      const response = await fetch("/api/payments/initialize", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          planId: selectedPlan.id,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.authorization_url) {
+        throw new Error(
+          result.error || "Could not start your payment."
+        );
+      }
+
+      setMessage("Opening secure Paystack payment...");
+
+      window.location.assign(result.authorization_url);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "An unexpected payment error occurred."
+      );
+      setPaymentLoading(false);
+    }
   }
 
   const styles: Record<string, React.CSSProperties> = {
@@ -126,13 +193,16 @@ export default function UpgradePage() {
           <h1 style={{ ...styles.gold, letterSpacing: 3 }}>
             ODDSCOPE PREMIUM
           </h1>
+
           <h2 style={{ fontSize: 30 }}>
             See Beyond the Odds.
           </h2>
+
           <p style={{ color: "#9ba9bd", lineHeight: 1.7 }}>
             Unlock full access to our sports intelligence and
             premium prediction categories.
           </p>
+
           <p style={{ ...styles.gold, fontWeight: "bold" }}>
             Your current membership: {membership.toUpperCase()}
           </p>
@@ -150,7 +220,9 @@ export default function UpgradePage() {
         )}
 
         {error && (
-          <p style={{ color: "#ff8585" }}>{error}</p>
+          <p style={{ color: "#ff8585", lineHeight: 1.6 }}>
+            {error}
+          </p>
         )}
 
         <div style={{
@@ -194,6 +266,7 @@ export default function UpgradePage() {
 
               <button
                 style={styles.button}
+                disabled={paymentLoading}
                 onClick={() => choosePlan(plan)}
               >
                 {selectedPlan?.id === plan.id
@@ -212,7 +285,9 @@ export default function UpgradePage() {
             border: "1px solid #e5bd65",
           }}>
             <h2 style={styles.gold}>Your Selected Plan</h2>
+
             <h3>{selectedPlan.plan_name}</h3>
+
             <h2 style={styles.gold}>
               ₦{(selectedPlan.price_kobo / 100).toLocaleString("en-NG")}
             </h2>
@@ -222,12 +297,17 @@ export default function UpgradePage() {
             </p>
 
             <button
-              style={styles.button}
-              onClick={() => setMessage(
-                "Your plan is selected. Secure payment integration is the next step. No payment has been made."
-              )}
+              style={{
+                ...styles.button,
+                opacity: paymentLoading ? 0.6 : 1,
+                cursor: paymentLoading ? "not-allowed" : "pointer",
+              }}
+              disabled={paymentLoading}
+              onClick={handlePayment}
             >
-              Continue to Payment
+              {paymentLoading
+                ? "Connecting to Paystack..."
+                : "Continue to Payment"}
             </button>
 
             {message && (
@@ -244,7 +324,7 @@ export default function UpgradePage() {
           marginTop: 35,
           fontSize: 13,
         }}>
-          Secure payment processing will be enabled in the next stage.
+          Payments are processed securely through Paystack.
           ODDSCOPE does not guarantee betting outcomes.
         </p>
       </div>
