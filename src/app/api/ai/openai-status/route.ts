@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@supabase/supabase-js";
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,12 +14,41 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const { data: authData, error: authError } =
-      await supabase.auth.getUser(token);
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseKey) {
+      return NextResponse.json(
+        { error: "Supabase configuration is missing." },
+        { status: 500 }
+      );
+    }
+
+    const supabase = createClient(
+      supabaseUrl,
+      supabaseKey,
+      {
+        global: {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      }
+    );
+
+    const {
+      data: authData,
+      error: authError,
+    } = await supabase.auth.getUser(token);
 
     if (authError || !authData.user) {
       return NextResponse.json(
-        { error: "Invalid session." },
+        { error: "Invalid session. Please sign in again." },
         { status: 401 }
       );
     }
@@ -31,9 +60,16 @@ export async function GET(request: NextRequest) {
         .eq("id", authData.user.id)
         .single();
 
-    if (profileError || profile?.role !== "admin") {
+    if (profileError) {
       return NextResponse.json(
-        { error: "Administrator access required." },
+        { error: "Could not verify administrator profile." },
+        { status: 403 }
+      );
+    }
+
+    if (profile?.role !== "admin") {
+      return NextResponse.json(
+        { error: "Your account does not have administrator privileges." },
         { status: 403 }
       );
     }
@@ -42,7 +78,7 @@ export async function GET(request: NextRequest) {
 
     if (!apiKey) {
       return NextResponse.json(
-        { error: "OpenAI API key is not configured." },
+        { error: "OpenAI API key is not configured in Vercel." },
         { status: 500 }
       );
     }
@@ -50,6 +86,7 @@ export async function GET(request: NextRequest) {
     const response = await fetch(
       "https://api.openai.com/v1/models",
       {
+        method: "GET",
         headers: {
           Authorization: `Bearer ${apiKey}`,
         },
@@ -59,18 +96,17 @@ export async function GET(request: NextRequest) {
 
     if (!response.ok) {
       return NextResponse.json(
-        { error: "OpenAI authentication failed. Check API key and account access." },
+        {
+          error: "OpenAI authentication failed. Check API key and account access.",
+        },
         { status: response.status }
       );
     }
 
-    const result = await response.json();
-
     return NextResponse.json({
       connected: true,
       provider: "openai",
-      modelListReceived: Array.isArray(result.data),
-      message: "OpenAI API authentication succeeded.",
+      message: "OpenAI API authentication successful.",
     });
   } catch {
     return NextResponse.json(
