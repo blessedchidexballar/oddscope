@@ -530,5 +530,4 @@ export default function PredictionsPage() {
       </div>
     </main>
   );
-  }
-      
+}
