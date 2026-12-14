@@ -2,37 +2,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: NextRequest) {
   try {
     const authHeader = request.headers.get("authorization");
-    const token = authHeader?.replace(/^Bearer\s+/i, "");
+    const token = authHeader?.match(/^Bearer\s+(.+)$/i)?.[1];
 
     if (!token) {
       return NextResponse.json(
-        { error: "Authentication required." },
+        { error: "Authentication required. Please sign in again." },
         { status: 401 }
       );
     }
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const serviceRoleKey = process.env.SUPABASE_SECRET_KEY;
 
-    if (!supabaseUrl || !supabaseKey) {
+    if (!supabaseUrl || !anonKey || !serviceRoleKey) {
       return NextResponse.json(
-        { error: "Supabase configuration is missing." },
+        { error: "Server configuration is incomplete. Check Supabase environment variables." },
         { status: 500 }
       );
     }
 
-    const supabase = createClient(
+    // Verify the user's login token.
+    const authClient = createClient(
       supabaseUrl,
-      supabaseKey,
+      anonKey,
       {
-        global: {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
         auth: {
           persistSession: false,
           autoRefreshToken: false,
@@ -44,62 +43,77 @@ export async function GET(request: NextRequest) {
     const {
       data: authData,
       error: authError,
-    } = await supabase.auth.getUser(token);
+    } = await authClient.auth.getUser(token);
 
     if (authError || !authData.user) {
       return NextResponse.json(
-        { error: "Invalid session. Please sign in again." },
+        { error: "Your login session is invalid or expired. Sign in again." },
         { status: 401 }
       );
     }
 
+    // Read the admin profile securely on the server.
+    const adminClient = createClient(
+      supabaseUrl,
+      serviceRoleKey,
+      {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      }
+    );
+
     const { data: profile, error: profileError } =
-      await supabase
+      await adminClient
         .from("profiles")
         .select("role")
         .eq("id", authData.user.id)
-        .single();
+        .maybeSingle();
 
     if (profileError) {
       return NextResponse.json(
-        { error: "Could not verify administrator profile." },
-        { status: 403 }
+        { error: "Administrator profile lookup failed: " + profileError.message },
+        { status: 500 }
       );
     }
 
-    if (profile?.role !== "admin") {
+    if (!profile || String(profile.role).toLowerCase() !== "admin") {
       return NextResponse.json(
         { error: "Your account does not have administrator privileges." },
         { status: 403 }
       );
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    // Check OpenAI API authentication.
+    const openaiKey = process.env.OPENAI_API_KEY;
 
-    if (!apiKey) {
+    if (!openaiKey) {
       return NextResponse.json(
-        { error: "OpenAI API key is not configured in Vercel." },
+        { error: "OPENAI_API_KEY is missing from Vercel environment variables." },
         { status: 500 }
       );
     }
 
-    const response = await fetch(
+    const openaiResponse = await fetch(
       "https://api.openai.com/v1/models",
       {
         method: "GET",
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${openaiKey}`,
         },
         cache: "no-store",
       }
     );
 
-    if (!response.ok) {
+    if (!openaiResponse.ok) {
       return NextResponse.json(
         {
-          error: "OpenAI authentication failed. Check API key and account access.",
+          error: "OpenAI rejected the API key. Check API key and API account access.",
+          openaiStatus: openaiResponse.status,
         },
-        { status: response.status }
+        { status: 502 }
       );
     }
 
@@ -108,9 +122,11 @@ export async function GET(request: NextRequest) {
       provider: "openai",
       message: "OpenAI API authentication successful.",
     });
-  } catch {
+  } catch (error) {
+    console.error("OpenAI connection check failed:", error);
+
     return NextResponse.json(
-      { error: "Unexpected server error." },
+      { error: "Unexpected server error while checking OpenAI connection." },
       { status: 500 }
     );
   }
