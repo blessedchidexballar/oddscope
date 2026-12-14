@@ -33,9 +33,21 @@ type AnalysisRow = Analysis & {
   fixture: Fixture | null;
 };
 
+type ConnectionResult = {
+  connected?: boolean;
+  provider?: string;
+  model?: string;
+  modelAvailable?: boolean;
+  message?: string;
+  error?: string;
+};
+
 export default function AIAnalysisManager() {
   const [checking, setChecking] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [connectionMessage, setConnectionMessage] = useState("");
+  const [connectionSuccess, setConnectionSuccess] = useState(false);
   const [analyses, setAnalyses] = useState<AnalysisRow[]>([]);
   const [message, setMessage] = useState("");
   const [providerFilter, setProviderFilter] = useState("all");
@@ -139,6 +151,55 @@ export default function AIAnalysisManager() {
     checkAdmin();
   }, [loadAnalyses]);
 
+  async function testOpenAIConnection() {
+    setTestingConnection(true);
+    setConnectionMessage("");
+    setConnectionSuccess(false);
+
+    try {
+      const { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession();
+
+      if (sessionError || !sessionData.session) {
+        setConnectionMessage("Please sign in again.");
+        setTestingConnection(false);
+        return;
+      }
+
+      const response = await fetch("/api/ai/openai-status", {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+        cache: "no-store",
+      });
+
+      const result: ConnectionResult = await response.json();
+
+      if (!response.ok || !result.connected) {
+        setConnectionMessage(
+          result.error || "OpenAI connection failed."
+        );
+        setConnectionSuccess(false);
+        setTestingConnection(false);
+        return;
+      }
+
+      setConnectionSuccess(true);
+      setConnectionMessage(
+        result.message ||
+          "OpenAI authentication successful."
+      );
+    } catch {
+      setConnectionMessage(
+        "Could not contact the OpenAI connection endpoint."
+      );
+      setConnectionSuccess(false);
+    }
+
+    setTestingConnection(false);
+  }
+
   const providers = [
     ...new Set(analyses.map((item) => item.provider)),
   ];
@@ -188,7 +249,37 @@ export default function AIAnalysisManager() {
         </p>
       )}
 
-      <div className="market-grid">
+      <section className="market-card" style={{ marginTop: 25 }}>
+        <div className="eyebrow">AI PROVIDER CONNECTION</div>
+        <h2>OpenAI</h2>
+
+        <p>Model: gpt-6.2-sol</p>
+
+        <button
+          type="button"
+          className="gold-button"
+          onClick={testOpenAIConnection}
+          disabled={testingConnection}
+        >
+          {testingConnection
+            ? "Testing Connection..."
+            : "Test OpenAI Connection"}
+        </button>
+
+        {connectionMessage && (
+          <p
+            style={{
+              marginTop: 15,
+              color: connectionSuccess ? "#16a34a" : "#d5b45b",
+              fontWeight: 600,
+            }}
+          >
+            {connectionMessage}
+          </p>
+        )}
+      </section>
+
+      <div className="market-grid" style={{ marginTop: 25 }}>
         <article className="market-card">
           <h3>Total Analyses</h3>
           <p>{analyses.length}</p>
@@ -344,4 +435,3 @@ export default function AIAnalysisManager() {
     </main>
   );
 }
-
