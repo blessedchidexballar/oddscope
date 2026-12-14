@@ -1,41 +1,21 @@
 
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
-type Fixture = {
-  home_team: string;
-  away_team: string;
-  competition: string;
-  kickoff_at: string;
+type Category = {
+  label: string;
+  value: string;
 };
 
-type Prediction = {
-  id: string;
-  category: string;
-  market: string;
-  selection: string;
-  decimal_odds: number;
-  confidence: number;
-  rationale: string | null;
-  risk_note: string | null;
-  published_at: string | null;
-  fixtures: Fixture | Fixture[] | null;
-};
-
-const categories = [
+const categories: Category[] = [
   { label: "All Tips", value: "all" },
   { label: "Single Tips", value: "single" },
   { label: "Double Tips", value: "double_tips" },
-  { label: "Accumulator Tips", value: "accumulator" },
+  { label: "Accumulators", value: "accumulator" },
   { label: "Prime Safe Tips", value: "safe_tips" },
   { label: "Over / Under", value: "over_under" },
   { label: "Daily 2 Odds", value: "daily_2_odds" },
@@ -52,375 +32,248 @@ const categories = [
   { label: "Tennis", value: "tennis" },
 ];
 
-const freeCategories = [
-  "single",
-  "accumulator",
-  "over_under",
-];
+const freeCategories = ["single", "accumulator", "over_under"];
 
-const premiumCategories = categories
-  .map((item) => item.value)
-  .filter(
-    (value) =>
-      value !== "all" && !freeCategories.includes(value)
-  );
-
-const categoryName = (value: string) =>
-  categories.find((item) => item.value === value)?.label ?? value;
+const styles: Record<string, React.CSSProperties> = {
+  page: {
+    minHeight: "100vh",
+    background: "#07111f",
+    color: "#f5f7fb",
+    padding: "28px 16px 60px",
+    fontFamily: "Arial, sans-serif",
+  },
+  container: {
+    maxWidth: 1100,
+    margin: "0 auto",
+  },
+  header: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 14,
+    marginBottom: 28,
+  },
+  brand: {
+    color: "#e7bd69",
+    fontSize: 25,
+    fontWeight: 800,
+    letterSpacing: 1,
+    margin: 0,
+  },
+  link: {
+    color: "#e7bd69",
+    textDecoration: "none",
+    fontSize: 14,
+    fontWeight: 700,
+  },
+  heading: {
+    fontSize: 27,
+    margin: "0 0 8px",
+  },
+  muted: {
+    color: "#8795a9",
+    fontSize: 14,
+    lineHeight: 1.6,
+  },
+  categoryList: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 9,
+    margin: "24px 0",
+  },
+  categoryButton: {
+    border: "1px solid #26364b",
+    borderRadius: 8,
+    padding: "10px 13px",
+    fontSize: 12,
+    fontWeight: 700,
+    cursor: "pointer",
+  },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+    gap: 16,
+  },
+  card: {
+    background: "#101e30",
+    border: "1px solid #26364b",
+    borderRadius: 13,
+    padding: 19,
+  },
+  gold: {
+    color: "#e7bd69",
+  },
+  button: {
+    display: "inline-block",
+    background: "#e7bd69",
+    color: "#101827",
+    padding: "12px 18px",
+    borderRadius: 8,
+    textDecoration: "none",
+    fontWeight: 800,
+    fontSize: 13,
+  },
+};
 
 export default function PredictionsPage() {
   const router = useRouter();
 
-  const [predictions, setPredictions] = useState<Prediction[]>([]);
-  const [activeCategory, setActiveCategory] = useState("all");
+  const [predictions, setPredictions] = useState<any[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [accessLoading, setAccessLoading] = useState(true);
-  const [isPremium, setIsPremium] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isPremium, setIsPremium] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  const checkMembership = useCallback(async () => {
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
 
-    async function checkMembership() {
-      try {
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
-        if (!active) return;
-
-        if (authError || !user) {
-          router.replace("/login");
-          return;
-        }
-
-        const { data: profile, error: profileError } =
-          await supabase
-            .from("profiles")
-            .select(
-              "role, membership_tier, membership_status, premium_expires_at"
-            )
-            .eq("id", user.id)
-            .single();
-
-        if (!active) return;
-
-        if (profileError || !profile) {
-          setError(
-            "Could not verify your membership. Please try again."
-          );
-          setAccessLoading(false);
-          setLoading(false);
-          return;
-        }
-
-        const admin = profile.role === "admin";
-
-        const premium =
-          profile.membership_tier === "premium" &&
-          profile.membership_status === "active" &&
-          !!profile.premium_expires_at &&
-          new Date(profile.premium_expires_at).getTime() >
-            Date.now();
-
-        setIsAdmin(admin);
-        setIsPremium(premium);
-        setAccessLoading(false);
-      } catch (err) {
-        console.error("Membership check failed:", err);
-
-        if (active) {
-          setError("Unable to verify your membership.");
-          setAccessLoading(false);
-          setLoading(false);
-        }
-      }
+    if (userError || !user) {
+      router.replace("/login");
+      return;
     }
 
-    checkMembership();
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select(
+        "role, membership_tier, membership_status, premium_expires_at"
+      )
+      .eq("id", user.id)
+      .single();
 
-    return () => {
-      active = false;
-    };
+    if (profileError) {
+      throw profileError;
+    }
+
+    const admin = profile?.role === "admin";
+    const premium =
+      profile?.membership_tier === "premium" &&
+      profile?.membership_status === "active" &&
+      !!profile?.premium_expires_at &&
+      new Date(profile.premium_expires_at).getTime() > Date.now();
+
+    setIsAdmin(admin);
+    setIsPremium(premium);
   }, [router]);
 
   const loadPredictions = useCallback(async () => {
-    if (accessLoading) return;
-
     setLoading(true);
     setError("");
 
     try {
-      let query = supabase
+      await checkMembership();
+
+      const { data, error: predictionError } = await supabase
         .from("predictions")
-        .select(`
-          id,
-          category,
-          market,
-          selection,
-          decimal_odds,
-          confidence,
-          rationale,
-          risk_note,
-          published_at,
-          fixtures (
-            home_team,
-            away_team,
-            competition,
-            kickoff_at
-          )
-        `)
+        .select("*, fixtures(*)")
         .eq("status", "published")
-        .order("published_at", { ascending: false });
+        .order("created_at", { ascending: false });
 
-      if (activeCategory !== "all") {
-        query = query.eq("category", activeCategory);
+      if (predictionError) {
+        throw predictionError;
       }
 
-      const { data, error: queryError } = await query;
-
-      if (queryError) {
-        console.error("Prediction loading failed:", queryError);
-        setError(queryError.message);
-        setPredictions([]);
-      } else {
-        setPredictions((data ?? []) as unknown as Prediction[]);
-      }
+      setPredictions(data || []);
     } catch (err) {
-      console.error("Unexpected prediction error:", err);
+      console.error("Could not load predictions:", err);
       setError("Unable to load predictions. Please try again.");
-      setPredictions([]);
     } finally {
       setLoading(false);
     }
-  }, [activeCategory, accessLoading]);
+  }, [checkMembership]);
 
   useEffect(() => {
     loadPredictions();
-  }, [loadPredictions, refreshKey]);
+  }, [loadPredictions]);
 
-  function selectCategory(value: string) {
+  const canAccess = (category: string) =>
+    isAdmin || isPremium || freeCategories.includes(category);
+
+  const visiblePredictions = predictions.filter((prediction) => {
     if (
-      !isAdmin &&
-      !isPremium &&
-      premiumCategories.includes(value)
+      selectedCategory !== "all" &&
+      prediction.category !== selectedCategory
     ) {
-      router.push("/upgrade");
-      return;
+      return false;
     }
 
-    setActiveCategory(value);
-  }
+    return canAccess(prediction.category);
+  });
 
-  const styles: Record<string, CSSProperties> = {
-    page: {
-      minHeight: "100vh",
-      background: "#080d17",
-      color: "#f4f5f7",
-      padding: "30px 16px 70px",
-    },
-    card: {
-      background: "linear-gradient(145deg, #142033, #0e1725)",
-      border: "1px solid #2a3b53",
-      borderRadius: 13,
-      padding: 20,
-    },
-  };
-
-  if (accessLoading) {
-    return (
-      <main style={styles.page}>
-        <p style={{ color: "#e5bd65" }}>
-          Checking membership...
-        </p>
-      </main>
-    );
-  }
+  const lockedCategories = categories.filter(
+    (category) =>
+      category.value !== "all" && !canAccess(category.value)
+  );
 
   return (
     <main style={styles.page}>
-      <div style={{ maxWidth: 1050, margin: "auto" }}>
-        <header
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 15,
-            borderBottom: "1px solid #253044",
-            paddingBottom: 22,
-          }}
-        >
-          <div>
-            <div
-              style={{
-                color: "#d9ae52",
-                fontWeight: 800,
-                letterSpacing: 3,
-                fontSize: 20,
-              }}
-            >
-              ODDSCOPE
-            </div>
-
-            <div
-              style={{
-                color: "#8490a3",
-                fontSize: 10,
-                letterSpacing: 3,
-                marginTop: 4,
-              }}
-            >
-              SEE BEYOND THE ODDS
-            </div>
-          </div>
-
-          <Link
-            href="/dashboard"
-            style={{
-              color: "#e5bd65",
-              textDecoration: "none",
-              border: "1px solid #5d4a27",
-              borderRadius: 8,
-              padding: "10px 15px",
-              fontSize: 13,
-            }}
-          >
-            My Dashboard
+      <div style={styles.container}>
+        <header style={styles.header}>
+          <Link href="/dashboard" style={styles.link}>
+            ← Dashboard
+          </Link>
+          <p style={styles.brand}>ODDSCOPE</p>
+          <Link href="/upgrade" style={styles.link}>
+            Upgrade to Premium
           </Link>
         </header>
 
-        <section style={{ padding: "38px 0 25px" }}>
-          <div
-            style={{
-              color: "#d9ae52",
-              fontSize: 11,
-              fontWeight: 800,
-              letterSpacing: 3,
-            }}
-          >
-            SPORTS INTELLIGENCE
-          </div>
-
-          <h1
-            style={{
-              fontSize: "clamp(30px, 6vw, 46px)",
-              margin: "12px 0",
-              lineHeight: 1.1,
-            }}
-          >
-            Premium Predictions
-          </h1>
-
-          <p
-            style={{
-              color: "#9aa5b5",
-              fontSize: 14,
-              lineHeight: 1.7,
-              maxWidth: 600,
-            }}
-          >
-            Explore published match analysis, carefully selected
-            markets and prediction insights.
-          </p>
-
-          <p
-            style={{
-              color: "#e5bd65",
-              fontSize: 12,
-              fontWeight: 700,
-            }}
-          >
-            Membership:{" "}
-            {isAdmin ? "ADMIN" : isPremium ? "PREMIUM" : "FREE"}
+        <section>
+          <h1 style={styles.heading}>Football Predictions</h1>
+          <p style={styles.muted}>
+            Explore published tips, match selections and betting markets.
           </p>
         </section>
 
         {!isPremium && !isAdmin && (
-          <div
+          <section
             style={{
               ...styles.card,
-              marginBottom: 22,
-              borderColor: "#80632e",
+              marginTop: 22,
+              borderColor: "#806333",
             }}
           >
-            <h3 style={{ color: "#e5bd65", marginTop: 0 }}>
-              Unlock All Predictions
+            <h3 style={{ ...styles.gold, marginTop: 0 }}>
+              Free Membership
             </h3>
-
-            <p
-              style={{
-                color: "#aab5c5",
-                fontSize: 13,
-                lineHeight: 1.7,
-              }}
-            >
-              Upgrade to Premium to unlock Double Tips, Prime Safe
-              Tips, Daily 2, 5+ and 10+ Odds, HT/FT, Half-Time,
-              Full-Time, Double Chance, Draw No Bet, Correct Score,
-              High Odds, Basketball and Tennis predictions.
+            <p style={styles.muted}>
+              You can access Single Tips, Accumulators and Over / Under.
+              Upgrade to Premium to unlock all prediction categories.
             </p>
-
-            <Link
-              href="/upgrade"
-              style={{
-                display: "inline-block",
-                background: "#e5bd65",
-                color: "#080d17",
-                textDecoration: "none",
-                padding: "11px 18px",
-                borderRadius: 7,
-                fontWeight: 800,
-                fontSize: 13,
-              }}
-            >
-              Upgrade to Premium
+            <Link href="/upgrade" style={styles.button}>
+              View Premium Plans
             </Link>
-          </div>
+          </section>
         )}
 
-        <section
-          style={{
-            display: "flex",
-            gap: 10,
-            flexWrap: "wrap",
-            marginBottom: 28,
-          }}
-        >
+        <nav style={styles.categoryList}>
           {categories.map((category) => {
             const locked =
-              !isAdmin &&
-              !isPremium &&
-              premiumCategories.includes(category.value);
+              category.value !== "all" &&
+              !canAccess(category.value);
+
+            const active = selectedCategory === category.value;
 
             return (
               <button
                 key={category.value}
-                onClick={() => selectCategory(category.value)}
+                type="button"
+                onClick={() => {
+                  if (locked) {
+                    router.push("/upgrade");
+                    return;
+                  }
+                  setSelectedCategory(category.value);
+                }}
                 style={{
-                  background:
-                    activeCategory === category.value
-                      ? "#d9ae52"
-                      : "#121b2a",
-                  color:
-                    activeCategory === category.value
-                      ? "#111827"
-                      : locked
-                        ? "#d9ae52"
-                        : "#c1c9d5",
-                  border: "1px solid",
-                  borderColor:
-                    activeCategory === category.value
-                      ? "#d9ae52"
-                      : "#2a374b",
-                  padding: "10px 15px",
-                  borderRadius: 7,
-                  cursor: "pointer",
-                  fontSize: 12,
-                  fontWeight: 700,
+                  ...styles.categoryButton,
+                  background: active ? "#e7bd69" : "#101e30",
+                  color: active ? "#101827" : "#d5dce7",
+                  borderColor: active ? "#e7bd69" : "#26364b",
                 }}
               >
                 {category.label}
@@ -428,113 +281,56 @@ export default function PredictionsPage() {
               </button>
             );
           })}
-        </section>
-
-        <section
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 12,
-            marginBottom: 18,
-          }}
-        >
-          <div>
-            <h2 style={{ fontSize: 20, margin: 0 }}>
-              Published Tips
-            </h2>
-
-            <p style={{ color: "#8793a5", fontSize: 12 }}>
-              {predictions.length} prediction(s) available
-            </p>
-          </div>
-
-          <button
-            onClick={() => setRefreshKey((value) => value + 1)}
-            disabled={loading}
-            style={{
-              background: "#182438",
-              color: "#e5bd65",
-              border: "1px solid #34435b",
-              borderRadius: 7,
-              padding: "10px 16px",
-              cursor: loading ? "not-allowed" : "pointer",
-            }}
-          >
-            {loading ? "Refreshing..." : "↻ Refresh"}
-          </button>
-        </section>
+        </nav>
 
         {loading && (
-          <div
-            style={{
-              ...styles.card,
-              color: "#d9ae52",
-              textAlign: "center",
-            }}
-          >
-            Loading predictions...
-          </div>
+          <p style={styles.muted}>Loading predictions...</p>
         )}
 
         {!loading && error && (
-          <div
-            style={{
-              background: "#25151b",
-              border: "1px solid #63313d",
-              padding: 22,
-              borderRadius: 10,
-            }}
-          >
-            <p style={{ color: "#ff9b9b" }}>{error}</p>
-
+          <section style={styles.card}>
+            <p style={{ color: "#ff9c9c" }}>{error}</p>
             <button
-              onClick={() => setRefreshKey((value) => value + 1)}
-              style={{
-                padding: "10px 15px",
-                background: "#d9ae52",
-                border: 0,
-                borderRadius: 6,
-                cursor: "pointer",
-              }}
+              type="button"
+              onClick={loadPredictions}
+              style={styles.button}
             >
               Try Again
             </button>
-          </div>
+          </section>
         )}
 
-        {!loading && !error && predictions.length === 0 && (
-          <div
-            style={{
-              ...styles.card,
-              padding: 35,
-              textAlign: "center",
-            }}
-          >
-            <h3 style={{ color: "#e5bd65" }}>
-              No Published Predictions Yet
-            </h3>
-
-            <p style={{ color: "#9aa5b5", fontSize: 13 }}>
-              New tips will appear here when they are published.
+        {!loading && !error && visiblePredictions.length === 0 && (
+          <section style={styles.card}>
+            <h3>No predictions available</h3>
+            <p style={styles.muted}>
+              There are currently no published predictions in this category.
+              Please check again later.
             </p>
-          </div>
+          </section>
         )}
 
-        {!loading && !error && predictions.length > 0 && (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
-              gap: 17,
-            }}
-          >
-            {predictions.map((prediction) => {
+        {!loading && !error && visiblePredictions.length > 0 && (
+          <div style={styles.grid}>
+            {visiblePredictions.map((prediction) => {
               const fixture = Array.isArray(prediction.fixtures)
                 ? prediction.fixtures[0]
                 : prediction.fixtures;
+
+              const matchName = fixture
+                ? `${fixture.home_team || "Home"} vs ${
+                    fixture.away_team || "Away"
+                  }`
+                : prediction.match_name ||
+                  prediction.title ||
+                  "Match prediction";
+
+              const selection =
+                prediction.selection ||
+                prediction.pick ||
+                prediction.market ||
+                prediction.title ||
+                "See prediction details";
 
               return (
                 <article
@@ -545,144 +341,80 @@ export default function PredictionsPage() {
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
-                      alignItems: "center",
                       gap: 10,
-                      marginBottom: 20,
+                      alignItems: "center",
                     }}
                   >
                     <span
                       style={{
-                        color: "#e5bd65",
-                        background: "#332b1b",
-                        padding: "7px 10px",
-                        borderRadius: 5,
-                        fontSize: 10,
+                        ...styles.gold,
+                        fontSize: 11,
                         fontWeight: 800,
+                        textTransform: "uppercase",
                       }}
                     >
-                      {categoryName(
-                        prediction.category
-                      ).toUpperCase()}
+                      {prediction.category?.replaceAll("_", " ") ||
+                        "Prediction"}
                     </span>
 
                     <span
                       style={{
                         color: "#78d6a2",
-                        fontSize: 10,
-                        fontWeight: 800,
+                        fontSize: 11,
+                        fontWeight: 700,
                       }}
                     >
                       PUBLISHED
                     </span>
                   </div>
 
+                  <h3 style={{ fontSize: 18, margin: "17px 0 8px" }}>
+                    {matchName}
+                  </h3>
+
+                  {fixture?.league && (
+                    <p style={styles.muted}>
+                      {fixture.league}
+                    </p>
+                  )}
+
                   <div
                     style={{
-                      textAlign: "center",
-                      marginBottom: 20,
+                      background: "#0a1625",
+                      borderRadius: 9,
+                      padding: 14,
+                      marginTop: 15,
                     }}
                   >
                     <p
                       style={{
                         color: "#8795a9",
-                        fontSize: 11,
-                        marginBottom: 10,
-                      }}
-                    >
-                      {fixture?.competition ?? "Sports"}
-                    </p>
-
-                    <h3
-                      style={{
-                        fontSize: 19,
-                        lineHeight: 1.4,
-                        margin: 0,
-                      }}
-                    >
-                      {fixture
-                        ? `${fixture.home_team} vs ${fixture.away_team}`
-                        : "Match information unavailable"}
-                    </h3>
-
-                    {fixture?.kickoff_at && (
-                      <p
-                        style={{
-                          color: "#8490a3",
-                          fontSize: 11,
-                          marginTop: 9,
-                        }}
-                      >
-                        {new Date(
-                          fixture.kickoff_at
-                        ).toLocaleString()}
-                      </p>
-                    )}
-                  </div>
-
-                  <div
-                    style={{
-                      background: "#091321",
-                      border: "1px solid #26364d",
-                      borderRadius: 9,
-                      padding: 15,
-                    }}
-                  >
-                    <p
-                      style={{
-                        color: "#8290a4",
                         fontSize: 10,
-                        margin: "0 0 6px",
+                        margin: "0 0 7px",
                       }}
                     >
-                      MARKET
+                      PREDICTION
                     </p>
 
-                    <p
+                    <strong
                       style={{
-                        fontWeight: 700,
-                        margin: "0 0 15px",
-                      }}
-                    >
-                      {prediction.market}
-                    </p>
-
-                    <p
-                      style={{
-                        color: "#8290a4",
-                        fontSize: 10,
-                        margin: "0 0 6px",
-                      }}
-                    >
-                      PREDICTED SELECTION
-                    </p>
-
-                    <p
-                      style={{
-                        color: "#e5bd65",
-                        fontWeight: 800,
+                        color: "#e7bd69",
                         fontSize: 17,
-                        margin: 0,
                       }}
                     >
-                      {prediction.selection}
-                    </p>
+                      {selection}
+                    </strong>
                   </div>
 
                   <div
                     style={{
                       display: "grid",
                       gridTemplateColumns: "1fr 1fr",
-                      gap: 10,
-                      marginTop: 15,
+                      gap: 12,
+                      marginTop: 17,
                     }}
                   >
-                    <div
-                      style={{
-                        background: "#182438",
-                        borderRadius: 8,
-                        padding: 13,
-                      }}
-                    >
+                    <div>
                       <p
                         style={{
                           color: "#8795a9",
@@ -690,28 +422,14 @@ export default function PredictionsPage() {
                           margin: 0,
                         }}
                       >
-                        DECIMAL ODDS
+                        ODDS
                       </p>
-
-                      <strong
-                        style={{
-                          color: "#e5bd65",
-                          fontSize: 23,
-                        }}
-                      >
-                        {Number(
-                          prediction.decimal_odds
-                        ).toFixed(2)}
+                      <strong style={{ fontSize: 21 }}>
+                        {prediction.odds ?? "—"}
                       </strong>
                     </div>
 
-                    <div
-                      style={{
-                        background: "#182438",
-                        borderRadius: 8,
-                        padding: 13,
-                      }}
-                    >
+                    <div>
                       <p
                         style={{
                           color: "#8795a9",
@@ -728,4 +446,77 @@ export default function PredictionsPage() {
                           fontSize: 23,
                         }}
                       >
-                 
+                        {prediction.confidence != null
+                          ? `${prediction.confidence}%`
+                          : "—"}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {prediction.rationale && (
+                    <div style={{ marginTop: 17 }}>
+                      <p
+                        style={{
+                          ...styles.gold,
+                          fontSize: 11,
+                          fontWeight: 800,
+                        }}
+                      >
+                        ANALYSIS
+                      </p>
+                      <p style={styles.muted}>
+                        {prediction.rationale}
+                      </p>
+                    </div>
+                  )}
+
+                  {prediction.risk_note && (
+                    <div style={{ marginTop: 17 }}>
+                      <p
+                        style={{
+                          color: "#e6a36f",
+                          fontSize: 11,
+                          fontWeight: 800,
+                        }}
+                      >
+                        RISK NOTE
+                      </p>
+                      <p style={styles.muted}>
+                        {prediction.risk_note}
+                      </p>
+                    </div>
+                  )}
+
+                  {fixture?.kickoff_time && (
+                    <p style={styles.muted}>
+                      Kick-off:{" "}
+                      {new Date(fixture.kickoff_time).toLocaleString()}
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {!loading &&
+          !error &&
+          lockedCategories.length > 0 &&
+          selectedCategory === "all" && (
+            <section style={{ ...styles.card, marginTop: 25 }}>
+              <h3 style={styles.gold}>Unlock all predictions</h3>
+              <p style={styles.muted}>
+                Premium members can access Correct Score, Daily Odds,
+                HT / FT, Double Chance, Draw No Bet and other premium
+                categories.
+              </p>
+              <Link href="/upgrade" style={styles.button}>
+                Upgrade Now
+              </Link>
+            </section>
+          )}
+      </div>
+    </main>
+  );
+}
+            
