@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
+    // 1. Get the user's access token.
     const authHeader = request.headers.get("authorization");
     const token = authHeader?.match(/^Bearer\s+(.+)$/i)?.[1];
 
@@ -16,29 +17,29 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // 2. Check server environment variables.
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     const serviceRoleKey = process.env.SUPABASE_SECRET_KEY;
 
     if (!supabaseUrl || !anonKey || !serviceRoleKey) {
       return NextResponse.json(
-        { error: "Server configuration is incomplete. Check Supabase environment variables." },
+        {
+          error:
+            "Supabase server configuration is incomplete. Check Vercel environment variables.",
+        },
         { status: 500 }
       );
     }
 
-    // Verify the user's login token.
-    const authClient = createClient(
-      supabaseUrl,
-      anonKey,
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-          detectSessionInUrl: false,
-        },
-      }
-    );
+    // 3. Verify the user's login token.
+    const authClient = createClient(supabaseUrl, anonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
 
     const {
       data: authData,
@@ -52,29 +53,26 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Read the admin profile securely on the server.
-    const adminClient = createClient(
-      supabaseUrl,
-      serviceRoleKey,
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-          detectSessionInUrl: false,
-        },
-      }
-    );
+    // 4. Verify administrator status securely on the server.
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
 
-    const { data: profile, error: profileError } =
-      await adminClient
-        .from("profiles")
-        .select("role")
-        .eq("id", authData.user.id)
-        .maybeSingle();
+    const { data: profile, error: profileError } = await adminClient
+      .from("profiles")
+      .select("role")
+      .eq("id", authData.user.id)
+      .maybeSingle();
 
     if (profileError) {
+      console.error("Admin profile lookup failed:", profileError);
+
       return NextResponse.json(
-        { error: "Administrator profile lookup failed: " + profileError.message },
+        { error: "Administrator profile lookup failed." },
         { status: 500 }
       );
     }
@@ -86,7 +84,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Check OpenAI API authentication.
+    // 5. Check the OpenAI API key.
     const openaiKey = process.env.OPENAI_API_KEY;
 
     if (!openaiKey) {
@@ -96,6 +94,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // 6. Test OpenAI authentication.
     const openaiResponse = await fetch(
       "https://api.openai.com/v1/models",
       {
@@ -108,9 +107,11 @@ export async function GET(request: NextRequest) {
     );
 
     if (!openaiResponse.ok) {
+      console.error("OpenAI API returned status:", openaiResponse.status);
+
       return NextResponse.json(
         {
-          error: "OpenAI rejected the API key. Check API key and API account access.",
+          error: "OpenAI rejected the API key. Check the API key and API account access.",
           openaiStatus: openaiResponse.status,
         },
         { status: 502 }
