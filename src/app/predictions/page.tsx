@@ -216,7 +216,9 @@ export default function PredictionsPage() {
           <Link href="/dashboard" style={styles.link}>
             ← Dashboard
           </Link>
+
           <p style={styles.brand}>ODDSCOPE</p>
+
           <Link href="/upgrade" style={styles.link}>
             Upgrade to Premium
           </Link>
@@ -240,10 +242,12 @@ export default function PredictionsPage() {
             <h3 style={{ ...styles.gold, marginTop: 0 }}>
               Free Membership
             </h3>
+
             <p style={styles.muted}>
               You can access Single Tips, Accumulators and Over / Under.
               Upgrade to Premium to unlock all prediction categories.
             </p>
+
             <Link href="/upgrade" style={styles.button}>
               View Premium Plans
             </Link>
@@ -267,6 +271,7 @@ export default function PredictionsPage() {
                     router.push("/upgrade");
                     return;
                   }
+
                   setSelectedCategory(category.value);
                 }}
                 style={{
@@ -290,6 +295,7 @@ export default function PredictionsPage() {
         {!loading && error && (
           <section style={styles.card}>
             <p style={{ color: "#ff9c9c" }}>{error}</p>
+
             <button
               type="button"
               onClick={loadPredictions}
@@ -303,6 +309,7 @@ export default function PredictionsPage() {
         {!loading && !error && visiblePredictions.length === 0 && (
           <section style={styles.card}>
             <h3>No predictions available</h3>
+
             <p style={styles.muted}>
               There are currently no published predictions in this category.
               Please check again later.
@@ -424,6 +431,7 @@ export default function PredictionsPage() {
                       >
                         ODDS
                       </p>
+
                       <strong style={{ fontSize: 21 }}>
                         {prediction.odds ?? "—"}
                       </strong>
@@ -464,6 +472,7 @@ export default function PredictionsPage() {
                       >
                         ANALYSIS
                       </p>
+
                       <p style={styles.muted}>
                         {prediction.rationale}
                       </p>
@@ -481,6 +490,7 @@ export default function PredictionsPage() {
                       >
                         RISK NOTE
                       </p>
+
                       <p style={styles.muted}>
                         {prediction.risk_note}
                       </p>
@@ -505,11 +515,13 @@ export default function PredictionsPage() {
           selectedCategory === "all" && (
             <section style={{ ...styles.card, marginTop: 25 }}>
               <h3 style={styles.gold}>Unlock all predictions</h3>
+
               <p style={styles.muted}>
                 Premium members can access Correct Score, Daily Odds,
                 HT / FT, Double Chance, Draw No Bet and other premium
                 categories.
               </p>
+
               <Link href="/upgrade" style={styles.button}>
                 Upgrade Now
               </Link>
@@ -518,5 +530,5 @@ export default function PredictionsPage() {
       </div>
     </main>
   );
-}
-            
+  }
+      
