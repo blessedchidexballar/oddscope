@@ -9,6 +9,8 @@ export default function AdminLayout({
   const links = [
     { name: "Overview & Fixtures", href: "/admin" },
     { name: "Predictions Manager", href: "/admin/predictions" },
+    { name: "Results Manager", href: "/admin/results" },
+    { name: "AI Analysis", href: "/admin/ai-analysis" },
     { name: "Pricing Manager", href: "/admin/pricing" },
   ];
 
@@ -37,13 +39,7 @@ export default function AdminLayout({
             Admin Portal
           </h2>
 
-          <nav
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 10,
-            }}
-          >
+          <nav style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             {links.map((link) => (
               <Link
                 key={link.href}
