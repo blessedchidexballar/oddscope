@@ -36,8 +36,6 @@ type AnalysisRow = Analysis & {
 type ConnectionResult = {
   connected?: boolean;
   provider?: string;
-  model?: string;
-  modelAvailable?: boolean;
   message?: string;
   error?: string;
 };
@@ -46,8 +44,10 @@ export default function AIAnalysisManager() {
   const [checking, setChecking] = useState(true);
   const [loading, setLoading] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
+
   const [connectionMessage, setConnectionMessage] = useState("");
   const [connectionSuccess, setConnectionSuccess] = useState(false);
+
   const [analyses, setAnalyses] = useState<AnalysisRow[]>([]);
   const [message, setMessage] = useState("");
   const [providerFilter, setProviderFilter] = useState("all");
@@ -56,96 +56,107 @@ export default function AIAnalysisManager() {
     setLoading(true);
     setMessage("");
 
-    const { data, error } = await supabase
-      .from("ai_analyses")
-      .select(`
-        id,
-        fixture_id,
-        provider,
-        model_name,
-        market,
-        suggested_selection,
-        estimated_probability,
-        confidence,
-        reasoning_summary,
-        raw_response,
-        input_tokens,
-        output_tokens,
-        estimated_cost_usd,
-        created_at
-      `)
-      .order("created_at", { ascending: false });
+    try {
+      const { data, error } = await supabase
+        .from("ai_analyses")
+        .select(`
+          id,
+          fixture_id,
+          provider,
+          model_name,
+          market,
+          suggested_selection,
+          estimated_probability,
+          confidence,
+          reasoning_summary,
+          raw_response,
+          input_tokens,
+          output_tokens,
+          estimated_cost_usd,
+          created_at
+        `)
+        .order("created_at", { ascending: false });
 
-    if (error) {
-      setMessage("Could not load AI analyses: " + error.message);
-      setLoading(false);
-      return;
-    }
-
-    const records = (data ?? []) as Analysis[];
-
-    const fixtureIds = [
-      ...new Set(records.map((item) => item.fixture_id)),
-    ];
-
-    let fixtures: Fixture[] = [];
-
-    if (fixtureIds.length > 0) {
-      const { data: fixtureData, error: fixtureError } =
-        await supabase
-          .from("fixtures")
-          .select(
-            "id, competition, home_team, away_team, kickoff_at"
-          )
-          .in("id", fixtureIds);
-
-      if (fixtureError) {
-        setMessage(
-          "Analyses loaded, but fixture details failed: " +
-            fixtureError.message
-        );
-      } else {
-        fixtures = fixtureData ?? [];
+      if (error) {
+        setMessage("Could not load AI analyses: " + error.message);
+        return;
       }
+
+      const records = (data ?? []) as Analysis[];
+
+      const fixtureIds = [
+        ...new Set(records.map((item) => item.fixture_id)),
+      ];
+
+      let fixtures: Fixture[] = [];
+
+      if (fixtureIds.length > 0) {
+        const { data: fixtureData, error: fixtureError } =
+          await supabase
+            .from("fixtures")
+            .select(
+              "id, competition, home_team, away_team, kickoff_at"
+            )
+            .in("id", fixtureIds);
+
+        if (fixtureError) {
+          setMessage(
+            "Analyses loaded, but fixture details failed: " +
+              fixtureError.message
+          );
+        } else {
+          fixtures = fixtureData ?? [];
+        }
+      }
+
+      const combined = records.map((analysis) => ({
+        ...analysis,
+        fixture:
+          fixtures.find(
+            (fixture) => fixture.id === analysis.fixture_id
+          ) ?? null,
+      }));
+
+      setAnalyses(combined);
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Unexpected error loading analyses."
+      );
+    } finally {
+      setLoading(false);
     }
-
-    const combined = records.map((analysis) => ({
-      ...analysis,
-      fixture:
-        fixtures.find(
-          (fixture) => fixture.id === analysis.fixture_id
-        ) ?? null,
-    }));
-
-    setAnalyses(combined);
-    setLoading(false);
   }, []);
 
   useEffect(() => {
     async function checkAdmin() {
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser();
+      try {
+        const { data: authData, error: authError } =
+          await supabase.auth.getUser();
 
-      if (authError || !authData.user) {
-        setMessage("Please sign in to access AI Analysis Manager.");
+        if (authError || !authData.user) {
+          setMessage("Please sign in to access AI Analysis Manager.");
+          return;
+        }
+
+        const { data: profile, error } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", authData.user.id)
+          .single();
+
+        if (error || profile?.role !== "admin") {
+          setMessage("Administrator access required.");
+          return;
+        }
+
+        await loadAnalyses();
+      } catch {
+        setMessage("Could not verify administrator access.");
+      } finally {
         setChecking(false);
-        return;
       }
-
-      const { data: profile, error } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", authData.user.id)
-        .single();
-
-      if (error || profile?.role !== "admin") {
-        setMessage("Administrator access required.");
-        setChecking(false);
-        return;
-      }
-
-      setChecking(false);
-      await loadAnalyses();
     }
 
     checkAdmin();
@@ -153,17 +164,23 @@ export default function AIAnalysisManager() {
 
   async function testOpenAIConnection() {
     setTestingConnection(true);
-    setConnectionMessage("");
+    setConnectionMessage("Connecting to OpenAI...");
     setConnectionSuccess(false);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      20000
+    );
 
     try {
       const { data: sessionData, error: sessionError } =
         await supabase.auth.getSession();
 
       if (sessionError || !sessionData.session) {
-        setConnectionMessage("Please sign in again.");
-        setTestingConnection(false);
-        return;
+        throw new Error(
+          "Your session has expired. Please sign in again."
+        );
       }
 
       const response = await fetch("/api/ai/openai-status", {
@@ -172,32 +189,48 @@ export default function AIAnalysisManager() {
           Authorization: `Bearer ${sessionData.session.access_token}`,
         },
         cache: "no-store",
+        signal: controller.signal,
       });
 
-      const result: ConnectionResult = await response.json();
+      const responseText = await response.text();
+
+      let result: ConnectionResult;
+
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        throw new Error(
+          `Unexpected server response. Status: ${response.status}`
+        );
+      }
 
       if (!response.ok || !result.connected) {
-        setConnectionMessage(
-          result.error || "OpenAI connection failed."
+        throw new Error(
+          result.error ||
+            result.message ||
+            `OpenAI connection failed. Status: ${response.status}`
         );
-        setConnectionSuccess(false);
-        setTestingConnection(false);
-        return;
       }
 
       setConnectionSuccess(true);
       setConnectionMessage(
         result.message ||
-          "OpenAI authentication successful."
+          "OpenAI API authentication successful."
       );
-    } catch {
-      setConnectionMessage(
-        "Could not contact the OpenAI connection endpoint."
-      );
+    } catch (error) {
       setConnectionSuccess(false);
-    }
 
-    setTestingConnection(false);
+      setConnectionMessage(
+        error instanceof Error
+          ? error.name === "AbortError"
+            ? "Connection timed out. Please try again."
+            : error.message
+          : "An unexpected connection error occurred."
+      );
+    } finally {
+      clearTimeout(timeout);
+      setTestingConnection(false);
+    }
   }
 
   const providers = [
@@ -214,7 +247,8 @@ export default function AIAnalysisManager() {
   const averageConfidence =
     analyses.length > 0
       ? analyses.reduce(
-          (total, item) => total + Number(item.confidence ?? 0),
+          (total, item) =>
+            total + Number(item.confidence ?? 0),
           0
         ) / analyses.length
       : 0;
@@ -235,7 +269,10 @@ export default function AIAnalysisManager() {
 
   return (
     <main className="container section">
-      <div className="eyebrow">ODDSCOPE CONTROL CENTER</div>
+      <div className="eyebrow">
+        ODDSCOPE CONTROL CENTER
+      </div>
+
       <h1>AI Analysis Manager</h1>
 
       <p>
@@ -249,11 +286,19 @@ export default function AIAnalysisManager() {
         </p>
       )}
 
-      <section className="market-card" style={{ marginTop: 25 }}>
-        <div className="eyebrow">AI PROVIDER CONNECTION</div>
+      <section
+        className="market-card"
+        style={{ marginTop: 25 }}
+      >
+        <div className="eyebrow">
+          AI PROVIDER CONNECTION
+        </div>
+
         <h2>OpenAI</h2>
 
-        <p>Model: gpt-6.2-sol</p>
+        <p>
+          Connection test: OpenAI API authentication
+        </p>
 
         <button
           type="button"
@@ -268,10 +313,15 @@ export default function AIAnalysisManager() {
 
         {connectionMessage && (
           <p
+            role="status"
+            aria-live="polite"
             style={{
               marginTop: 15,
-              color: connectionSuccess ? "#16a34a" : "#d5b45b",
+              color: connectionSuccess
+                ? "#16a34a"
+                : "#d5b45b",
               fontWeight: 600,
+              overflowWrap: "anywhere",
             }}
           >
             {connectionMessage}
@@ -279,7 +329,10 @@ export default function AIAnalysisManager() {
         )}
       </section>
 
-      <div className="market-grid" style={{ marginTop: 25 }}>
+      <div
+        className="market-grid"
+        style={{ marginTop: 25 }}
+      >
         <article className="market-card">
           <h3>Total Analyses</h3>
           <p>{analyses.length}</p>
@@ -304,11 +357,16 @@ export default function AIAnalysisManager() {
       <section className="section">
         <h2>Analysis Records</h2>
 
-        <label>Filter by AI Provider</label>
+        <label htmlFor="provider-filter">
+          Filter by AI Provider
+        </label>
 
         <select
+          id="provider-filter"
           value={providerFilter}
-          onChange={(e) => setProviderFilter(e.target.value)}
+          onChange={(e) =>
+            setProviderFilter(e.target.value)
+          }
           style={{
             width: "100%",
             padding: 12,
@@ -339,9 +397,15 @@ export default function AIAnalysisManager() {
           </p>
         )}
 
-        <div className="market-grid" style={{ marginTop: 20 }}>
+        <div
+          className="market-grid"
+          style={{ marginTop: 20 }}
+        >
           {filteredAnalyses.map((analysis) => (
-            <article className="market-card" key={analysis.id}>
+            <article
+              className="market-card"
+              key={analysis.id}
+            >
               <div className="eyebrow">
                 {analysis.provider}
               </div>
@@ -360,7 +424,8 @@ export default function AIAnalysisManager() {
               )}
 
               <p>
-                <strong>Market:</strong> {analysis.market}
+                <strong>Market:</strong>{" "}
+                {analysis.market}
               </p>
 
               <p>
@@ -398,14 +463,17 @@ export default function AIAnalysisManager() {
 
               <p>
                 <strong>Estimated Cost:</strong>{" "}
-                ${Number(
+                $
+                {Number(
                   analysis.estimated_cost_usd ?? 0
                 ).toFixed(6)}
               </p>
 
               <p>
                 <strong>Created:</strong>{" "}
-                {new Date(analysis.created_at).toLocaleString()}
+                {new Date(
+                  analysis.created_at
+                ).toLocaleString()}
               </p>
 
               <details style={{ marginTop: 15 }}>
@@ -435,3 +503,4 @@ export default function AIAnalysisManager() {
     </main>
   );
 }
+               
