@@ -1,7 +1,12 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type CSSProperties,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -76,49 +81,70 @@ export default function PredictionsPage() {
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
+    let active = true;
+
     async function checkMembership() {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-      if (authError || !user) {
-        router.replace("/login");
-        return;
-      }
+        if (!active) return;
 
-      const { data: profile, error: profileError } =
-        await supabase
-          .from("profiles")
-          .select(
-            "role, membership_tier, membership_status, premium_expires_at"
-          )
-          .eq("id", user.id)
-          .single();
+        if (authError || !user) {
+          router.replace("/login");
+          return;
+        }
 
-      if (profileError || !profile) {
-        setError(
-          "Could not verify your membership. Please try again."
-        );
+        const { data: profile, error: profileError } =
+          await supabase
+            .from("profiles")
+            .select(
+              "role, membership_tier, membership_status, premium_expires_at"
+            )
+            .eq("id", user.id)
+            .single();
+
+        if (!active) return;
+
+        if (profileError || !profile) {
+          setError(
+            "Could not verify your membership. Please try again."
+          );
+          setAccessLoading(false);
+          setLoading(false);
+          return;
+        }
+
+        const admin = profile.role === "admin";
+
+        const premium =
+          profile.membership_tier === "premium" &&
+          profile.membership_status === "active" &&
+          !!profile.premium_expires_at &&
+          new Date(profile.premium_expires_at).getTime() >
+            Date.now();
+
+        setIsAdmin(admin);
+        setIsPremium(premium);
         setAccessLoading(false);
-        setLoading(false);
-        return;
+      } catch (err) {
+        console.error("Membership check failed:", err);
+
+        if (active) {
+          setError("Unable to verify your membership.");
+          setAccessLoading(false);
+          setLoading(false);
+        }
       }
-
-      const admin = profile.role === "admin";
-
-      const premium =
-        profile.membership_tier === "premium" &&
-        profile.membership_status === "active" &&
-        !!profile.premium_expires_at &&
-        new Date(profile.premium_expires_at).getTime() > Date.now();
-
-      setIsAdmin(admin);
-      setIsPremium(premium);
-      setAccessLoading(false);
     }
 
     checkMembership();
+
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const loadPredictions = useCallback(async () => {
@@ -127,42 +153,49 @@ export default function PredictionsPage() {
     setLoading(true);
     setError("");
 
-    let query = supabase
-      .from("predictions")
-      .select(`
-        id,
-        category,
-        market,
-        selection,
-        decimal_odds,
-        confidence,
-        rationale,
-        risk_note,
-        published_at,
-        fixtures (
-          home_team,
-          away_team,
-          competition,
-          kickoff_at
-        )
-      `)
-      .eq("status", "published")
-      .order("published_at", { ascending: false });
+    try {
+      let query = supabase
+        .from("predictions")
+        .select(`
+          id,
+          category,
+          market,
+          selection,
+          decimal_odds,
+          confidence,
+          rationale,
+          risk_note,
+          published_at,
+          fixtures (
+            home_team,
+            away_team,
+            competition,
+            kickoff_at
+          )
+        `)
+        .eq("status", "published")
+        .order("published_at", { ascending: false });
 
-    if (activeCategory !== "all") {
-      query = query.eq("category", activeCategory);
-    }
+      if (activeCategory !== "all") {
+        query = query.eq("category", activeCategory);
+      }
 
-    const { data, error: queryError } = await query;
+      const { data, error: queryError } = await query;
 
-    if (queryError) {
-      setError(queryError.message);
+      if (queryError) {
+        console.error("Prediction loading failed:", queryError);
+        setError(queryError.message);
+        setPredictions([]);
+      } else {
+        setPredictions((data ?? []) as unknown as Prediction[]);
+      }
+    } catch (err) {
+      console.error("Unexpected prediction error:", err);
+      setError("Unable to load predictions. Please try again.");
       setPredictions([]);
-    } else {
-      setPredictions((data ?? []) as unknown as Prediction[]);
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }, [activeCategory, accessLoading]);
 
   useEffect(() => {
@@ -182,7 +215,7 @@ export default function PredictionsPage() {
     setActiveCategory(value);
   }
 
-  const styles: Record<string, React.CSSProperties> = {
+  const styles: Record<string, CSSProperties> = {
     page: {
       minHeight: "100vh",
       background: "#080d17",
@@ -426,7 +459,7 @@ export default function PredictionsPage() {
               border: "1px solid #34435b",
               borderRadius: 7,
               padding: "10px 16px",
-              cursor: "pointer",
+              cursor: loading ? "not-allowed" : "pointer",
             }}
           >
             {loading ? "Refreshing..." : "↻ Refresh"}
@@ -489,7 +522,7 @@ export default function PredictionsPage() {
           </div>
         )}
 
-        {!loading && !error && (
+        {!loading && !error && predictions.length > 0 && (
           <div
             style={{
               display: "grid",
@@ -695,31 +728,4 @@ export default function PredictionsPage() {
                           fontSize: 23,
                         }}
                       >
-                        {prediction.confidence}%
-                      </strong>
-                    </div>
-                  </div>
-
-                  {prediction.rationale && (
-                    <div style={{ marginTop: 17 }}>
-                      <p
-                        style={{
-                          color: "#e5bd65",
-                          fontSize: 11,
-                          fontWeight: 800,
-                        }}
-                      >
-                        ANALYSIS
-                      </p>
-
-                      <p
-                        style={{
-                          color: "#b4becc",
-                          fontSize: 13,
-                          lineHeight: 1.7,
-                        }}
-                      >
-                        {prediction.rationale}
-                      </p>
-                    </div>
-                  )
+                 
