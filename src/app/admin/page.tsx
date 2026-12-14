@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
@@ -50,31 +51,20 @@ export default function AdminPage() {
         await supabase.auth.getUser();
 
       if (authError || !authData.user) {
-        setMessage(
-          "Login check failed: " +
-          (authError?.message ?? "No signed-in user")
-        );
+        setMessage("Please sign in to continue.");
         setChecking(false);
         return;
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", authData.user.id)
-        .single();
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", authData.user.id)
+          .single();
 
-      if (profileError) {
-        setMessage("Profile check failed: " + profileError.message);
-        setChecking(false);
-        return;
-      }
-
-      if (profile?.role !== "admin") {
-        setMessage(
-          "Admin access denied. Detected role: " +
-          (profile?.role ?? "none")
-        );
+      if (profileError || profile?.role !== "admin") {
+        setMessage("Admin access denied.");
         setChecking(false);
         return;
       }
@@ -85,9 +75,9 @@ export default function AdminPage() {
     }
 
     checkAdmin();
-  }, [router]);
+  }, []);
 
-  async function addFixture(e: React.FormEvent<HTMLFormElement>) {
+  async function addFixture(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     setMessage("");
@@ -169,6 +159,13 @@ export default function AdminPage() {
     );
   }
 
+  const cardStyle = {
+    display: "block",
+    textDecoration: "none",
+    color: "inherit",
+    cursor: "pointer",
+  };
+
   return (
     <main className="container section">
       <div className="eyebrow">ODDSCOPE CONTROL CENTER</div>
@@ -176,34 +173,56 @@ export default function AdminPage() {
       <p>Administrator: {email}</p>
 
       {message && (
-        <p style={{ marginTop: 15, color: "#ff7777" }}>
+        <p style={{ marginTop: 15 }}>
           {message}
         </p>
       )}
 
+      <h2 style={{ marginTop: 30 }}>Management Centre</h2>
+
       <div className="market-grid">
-        <article className="market-card">
-          <h3>Fixtures</h3>
-          <p>{fixtures.length} fixtures in the database.</p>
-        </article>
+        <Link href="#fixture-management" style={cardStyle}>
+          <article className="market-card">
+            <h3>Fixtures Manager</h3>
+            <p>{fixtures.length} fixtures in the database.</p>
+            <strong>Manage Fixtures →</strong>
+          </article>
+        </Link>
+
+        <Link href="/admin/predictions" style={cardStyle}>
+          <article className="market-card">
+            <h3>Predictions Manager</h3>
+            <p>Create, edit and publish match predictions.</p>
+            <strong>Open Predictions →</strong>
+          </article>
+        </Link>
+
+        <Link href="/admin/pricing" style={cardStyle}>
+          <article className="market-card">
+            <h3>Pricing Manager</h3>
+            <p>Manage subscription plans and prices.</p>
+            <strong>Manage Pricing →</strong>
+          </article>
+        </Link>
 
         <article className="market-card">
-          <h3>Predictions</h3>
-          <p>Manage and publish match predictions.</p>
-        </article>
-
-        <article className="market-card">
-          <h3>Results</h3>
+          <h3>Results Manager</h3>
           <p>Track settled predictions and performance.</p>
+          <strong>Coming Soon</strong>
         </article>
 
         <article className="market-card">
           <h3>AI Analysis</h3>
           <p>Review analytical reports from AI providers.</p>
+          <strong>Coming Soon</strong>
         </article>
       </div>
 
-      <section className="section">
+      <section
+        id="fixture-management"
+        className="section"
+        style={{ scrollMarginTop: 25 }}
+      >
         <div className="eyebrow">FIXTURE MANAGEMENT</div>
         <h2>Add a Football Match</h2>
 
@@ -251,7 +270,9 @@ export default function AdminPage() {
 
         <h2 style={{ marginTop: 35 }}>Existing Fixtures</h2>
 
-        {fixtures.length === 0 && <p>No fixtures have been added yet.</p>}
+        {fixtures.length === 0 && (
+          <p>No fixtures have been added yet.</p>
+        )}
 
         <div className="market-grid">
           {fixtures.map((fixture) => (
@@ -263,7 +284,6 @@ export default function AdminPage() {
               </h3>
 
               <p>{new Date(fixture.kickoff_at).toLocaleString()}</p>
-
               <p>Status: {fixture.status}</p>
 
               <label>Match Status</label>
@@ -335,4 +355,3 @@ export default function AdminPage() {
     </main>
   );
 }
-  
