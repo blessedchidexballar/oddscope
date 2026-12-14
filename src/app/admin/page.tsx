@@ -205,17 +205,21 @@ export default function AdminPage() {
           </article>
         </Link>
 
-        <article className="market-card">
-          <h3>Results Manager</h3>
-          <p>Track settled predictions and performance.</p>
-          <strong>Coming Soon</strong>
-        </article>
+        <Link href="/admin/results" style={cardStyle}>
+          <article className="market-card">
+            <h3>Results Manager</h3>
+            <p>Track settled predictions and performance.</p>
+            <strong>Manage Results →</strong>
+          </article>
+        </Link>
 
-        <article className="market-card">
-          <h3>AI Analysis</h3>
-          <p>Review analytical reports from AI providers.</p>
-          <strong>Coming Soon</strong>
-        </article>
+        <Link href="/admin/ai-analysis" style={cardStyle}>
+          <article className="market-card">
+            <h3>AI Analysis</h3>
+            <p>Review analytical reports from AI providers.</p>
+            <strong>Open AI Analysis →</strong>
+          </article>
+        </Link>
       </div>
 
       <section
