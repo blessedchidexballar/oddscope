@@ -50,7 +50,6 @@ export async function GET(request: NextRequest) {
     const response = await fetch(
       "https://api.openai.com/v1/models",
       {
-        method: "GET",
         headers: {
           Authorization: `Bearer ${apiKey}`,
         },
@@ -67,18 +66,11 @@ export async function GET(request: NextRequest) {
 
     const result = await response.json();
 
-    const modelAvailable = result.data?.some(
-      (model: { id: string }) => model.id === "gpt-6.2-sol"
-    ) ?? false;
-
     return NextResponse.json({
       connected: true,
       provider: "openai",
-      model: "gpt-6.2-sol",
-      modelAvailable,
-      message: modelAvailable
-        ? "OpenAI connection successful. Model is available."
-        : "OpenAI connection successful, but the selected model was not listed.",
+      modelListReceived: Array.isArray(result.data),
+      message: "OpenAI API authentication succeeded.",
     });
   } catch {
     return NextResponse.json(
@@ -86,5 +78,4 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
-  }
-        
+}
